@@ -1,0 +1,9 @@
+[submodule "codex"]
+	path = codex
+	url = https://github.com/yosishe/agent-arena-yossi-codex.git
+[submodule "antigravity"]
+	path = antigravity
+	url = https://github.com/yosishe/agent-arena-yossi-antigravity.git
+[submodule "claude-code"]
+	path = claude-code
+	url = https://github.com/yosishe/agent-arena-yossi-claude-code.git
