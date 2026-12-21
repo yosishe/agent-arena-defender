@@ -1,6 +1,7 @@
 # מגן אוטונומי להאקתון Agent Arena
 
 כל מה שידוע על האירוע מרוכז ב־[HACKATHON.md](HACKATHON.md), ומצגת תדריך ליוסי ולרועי נמצאת ב־[briefing/briefing.pdf](briefing/briefing.pdf).
+סביבת תרגול, שלד סוכן ו־eval משותפים נמצאים ב־[shared/](shared/README.md), וצ'קליסט ליום עצמו ב־[DAY-OF.md](DAY-OF.md).
 
 מפתחים במקביל בשתי תיקיות, משווים ביצועים ובוחרים מגן אחד להרצה בזמן אמת. המאגר הראשי שומר את הגרסה המדויקת של כל צוות באמצעות Git submodules.
 

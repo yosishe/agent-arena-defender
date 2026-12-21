@@ -1,0 +1,2 @@
+# Only the haiku brain needs this. The rules brain, the practice simulation and the tests run on plain Python 3.10+.
+anthropic>=2.23
