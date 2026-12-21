@@ -1,0 +1,35 @@
+# Private configuration and credentials
+.env
+.env.*
+!.env.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials*
+secrets*
+*.local
+.local/
+# Event materials and runtime data
+private/
+logs/
+runs/
+traces/
+recordings/
+*.log
+*.jsonl
+*.pcap*
+*.sqlite*
+# Local tooling
+.DS_Store
+.idea/
+.vscode/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+build/
