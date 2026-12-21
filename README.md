@@ -1,5 +1,7 @@
 # הסוכנים של יוסי · Agent Arena
 
+**[תיקיית העבודה המשותפת להאקתון ב־Google Drive](https://drive.google.com/drive/folders/1fk3nSVlOFr54Q_DOTyuVV20Gu9KfaQrQ?uuspdrive_link)** · פתוחה לציבור
+
 שלושה מאגרי פיתוח נפרדים למגן האוטונומי של יוסי. בוחרים כלי פיתוח ופותחים את התיקייה המתאימה. [במאגר המשותף של יוסי ורועי](https://github.com/yosishe/agent-arena-defender) משווים בין הגרסאות ובוחרים מגן להרצה.
 
 | כלי פיתוח | תיקייה | מאגר בגיטהאב |
