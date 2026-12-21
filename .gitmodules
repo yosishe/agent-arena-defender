@@ -1,6 +1,0 @@
-[submodule "agents/yossi"]
-	path = agents/yossi
-	url = https://github.com/yosishe/agent-arena-yossi.git
-[submodule "agents/roi"]
-	path = agents/roi
-	url = https://github.com/yosishe/agent-arena-roi.git
