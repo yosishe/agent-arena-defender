@@ -7,9 +7,11 @@
 | יוסי | `agents/yossi` | [agent-arena-yossi](https://github.com/yosishe/agent-arena-yossi) |
 | רועי | `agents/roi` | [agent-arena-roi](https://github.com/yosishe/agent-arena-roi) |
 
+בתוך [הסוכנים של יוסי](https://github.com/yosishe/agent-arena-yossi) יש מאגרים נפרדים לפיתוח עם [Codex](https://github.com/yosishe/agent-arena-yossi-codex), [Antigravity](https://github.com/yosishe/agent-arena-yossi-antigravity) ו־[Claude Code](https://github.com/yosishe/agent-arena-yossi-claude-code).
+
 ## הורדת הפרויקט
 
-מתקינים [Gitleaks](https://github.com/gitleaks/gitleaks) ומריצים את הפקודות הבאות כדי להוריד את שני המאגרים, להפעיל סריקה לפני כל קומיט ולבדוק את הגרסאות.
+מתקינים [Gitleaks](https://github.com/gitleaks/gitleaks) ומריצים את הפקודות הבאות כדי להוריד את כל המאגרים, להפעיל סריקה לפני כל קומיט ולבדוק את הגרסאות.
 
 ```sh
 git clone --recurse-submodules https://github.com/yosishe/agent-arena-defender.git
@@ -43,4 +45,4 @@ git diff --cached --submodule
 
 ## מה נשאר מקומי
 
-כל שלושת המאגרים ציבוריים. שומרים מפתחות במשתני סביבה בלבד. משאירים חומרי אירוע שלא אושרו לפרסום תחת `private/` ותוצאות הרצה תחת `runs/`. אין להעלות לוגים, כתובות פנימיות או קישורי גישה.
+כל המאגרים ציבוריים. שומרים מפתחות במשתני סביבה בלבד. משאירים חומרי אירוע שלא אושרו לפרסום תחת `private/` ותוצאות הרצה תחת `runs/`. אין להעלות לוגים, כתובות פנימיות או קישורי גישה.
