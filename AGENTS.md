@@ -1,7 +1,8 @@
-# Agent Arena integration
+# Agent Arena
 
 - Read HACKATHON.md first: it holds what we know about the event. Treat its open questions as unknown, not as facts.
-- Keep Yossi's variants in agents/yossi and Roi's in agents/roi. Each is an independent Git repository. Only edit the requested workspace.
-- The root tracks tested revisions and shared documentation. Publish a child commit before proposing its gitlink update. Never discard another developer's changes.
-- Run sh setup.sh on a fresh recursive clone. Test variants offline with synthetic data. Never commit event materials, credentials, logs or private links.
-- Use the organizer's interface when available. One autonomous defender runs in real time on `claude-haiku-5-5` during evaluation.
+- Shared code both developers use lives in shared/: the practice simulation, the defender skeleton, the eval and the tests. See shared/README.md.
+- Use the single Git repository at the project root. Keep Yossi's variants in agents/yossi/{codex,antigravity,claude-code} and Roi's in agents/roi. Do not create nested repositories.
+- Edit only the requested workspace. Preserve other developers' changes. Use separate branches and worktrees when developing variants concurrently.
+- Run sh setup.sh after cloning. Test offline with synthetic data and document reproducible checks. Never commit event materials, credentials, logs or private links.
+- Follow the official interface once available. One autonomous defender runs in real time on `claude-haiku-5-5` during evaluation.

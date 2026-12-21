@@ -1,51 +1,44 @@
 # מגן אוטונומי להאקתון Agent Arena
 
-כל מה שידוע על האירוע מרוכז ב־[HACKATHON.md](HACKATHON.md), ומצגת תדריך ליוסי ולרועי נמצאת ב־[briefing/briefing.pdf](briefing/briefing.pdf).
-סביבת תרגול, שלד סוכן ו־eval משותפים נמצאים ב־[shared/](shared/README.md), וצ'קליסט ליום עצמו ב־[DAY-OF.md](DAY-OF.md).
+יוסי ורועי מפתחים כאן גרסאות של מגן אוטונומי, משווים ביניהן ובוחרים מגן אחד לכל סבב הערכה. כל תיקיות העבודה נמצאות במאגר הזה.
 
-מפתחים במקביל בשתי תיקיות, משווים ביצועים ובוחרים מגן אחד להרצה בזמן אמת. המאגר הראשי שומר את הגרסה המדויקת של כל צוות באמצעות Git submodules.
+כל מה שידוע על האירוע מרוכז ב־[HACKATHON.md](HACKATHON.md), ומצגת תדריך ליוסי ולרועי נמצאת ב־[briefing/briefing.pdf](briefing/briefing.pdf). סביבת תרגול, שלד סוכן ו־eval משותפים נמצאים ב־[shared/](shared/README.md), וצ'קליסט ליום עצמו ב־[DAY-OF.md](DAY-OF.md).
 
-| מפתח | תיקיית עבודה | מאגר עצמאי |
+**[תיקיית העבודה המשותפת ב־Google Drive](https://drive.google.com/drive/folders/1fk3nSVlOFr54Q_DOTyuVV20Gu9KfaQrQ?uuspdrive_link)** · פתוחה לציבור
+
+| מפתח | תיקיית עבודה | גרסאות |
 | --- | --- | --- |
-| יוסי | `agents/yossi` | [agent-arena-yossi](https://github.com/yosishe/agent-arena-yossi) |
-| רועי | `agents/roi` | [agent-arena-roi](https://github.com/yosishe/agent-arena-roi) |
+| יוסי | [הסוכנים של יוסי](agents/yossi/) | [Codex](agents/yossi/codex/) · [Antigravity](agents/yossi/antigravity/) · [Claude Code](agents/yossi/claude-code/) |
+| רועי | [הסוכנים של רועי](agents/roi/) | [תיקיית הפיתוח של רועי](agents/roi/) |
 
-בתוך [הסוכנים של יוסי](https://github.com/yosishe/agent-arena-yossi) יש מאגרים נפרדים לפיתוח עם [Codex](https://github.com/yosishe/agent-arena-yossi-codex), [Antigravity](https://github.com/yosishe/agent-arena-yossi-antigravity) ו־[Claude Code](https://github.com/yosishe/agent-arena-yossi-claude-code).
+## התחלת עבודה
 
-## הורדת הפרויקט
-
-מתקינים [Gitleaks](https://github.com/gitleaks/gitleaks) ומריצים את הפקודות הבאות כדי להוריד את כל המאגרים, להפעיל סריקה לפני כל קומיט ולבדוק את הגרסאות.
+מתקינים [Gitleaks](https://github.com/gitleaks/gitleaks), מורידים את המאגר ומפעילים סריקת סודות לפני כל קומיט.
 
 ```sh
-git clone --recurse-submodules https://github.com/yosishe/agent-arena-defender.git
+git clone https://github.com/yosishe/agent-arena-defender.git
 cd agent-arena-defender
 sh setup.sh
 ```
 
-אם כבר הורדתם את המאגר הראשי בלי התיקיות, הריצו מתוכו `git submodule update --init --recursive` ואחר כך `sh setup.sh`.
+אם יש לכם עותק מהמבנה הישן עם מאגרים נפרדים, שמרו את השינויים המקומיים והורידו עותק חדש לתיקייה אחרת.
 
-## פיתוח והשוואה
+## פיתוח במקביל
 
-1. פותחים ענף עבודה בתוך התיקייה האישית, למשל `git -C agents/roi switch -c first-variant`. בוחרים שם ענף חדש לכל ניסוי.
-2. מתאימים את המגן לממשק הרשמי כשנקבל אותו. המגן צריך לפעול עצמאית בזמן אמת עם `claude-haiku-5-5`.
-3. בודקים מקומית על נתוני דמה. בסביבת האימון משווים את הגרסאות בתנאים דומים ככל האפשר ורושמים את סדר ההרצות כי התוקף לומד.
-4. מעתיקים את [טופס ההשוואה](comparison.md) לקובץ מקומי בתיקיית `runs/` ובוחרים יחד גרסה לכל סבב הערכה.
-
-<a id="integration"></a>
-
-## שילוב גרסה
-
-שומרים את השינויים במאגר האישי ודוחפים אותם לגיטהאב תחילה. לאחר שהגרסה זמינה בענף הראשי של המאגר האישי, מעדכנים את ההפניה במאגר המשותף. הדוגמה מתייחסת ליוסי. רועי מחליף את `agents/yossi` ב־`agents/roi`.
+יוצרים ענף נפרד לכל ניסוי. להפעלת כמה כלי פיתוח בו־זמנית אפשר לפתוח לכל כלי עותק עבודה נפרד של אותו מאגר. לדוגמה, משורש המאגר מריצים את הפקודות הבאות.
 
 ```sh
-git -C agents/yossi switch main
-git -C agents/yossi pull --ff-only origin main
-git add agents/yossi
-git diff --cached --submodule
+git worktree add -b yossi/codex ../arena-codex main
+git worktree add -b yossi/antigravity ../arena-antigravity main
+git worktree add -b yossi/claude-code ../arena-claude-code main
 ```
 
-אחרי שבדקתם את ההבדלים, יוצרים קומיט במאגר המשותף ומעלים אותו לבדיקה. אחרי משיכת שינויים במאגר הראשי מריצים `git submodule update --init --recursive` כשהתיקיות נקיות.
+כל כלי עובד בתיקייה המתאימה לו בעותק שלו. רועי עובד תחת `agents/roi/` בענף משלו. לפני מיזוג בודקים את השינויים ואת תוצאות הבדיקה ומגישים בקשת משיכה למאגר הזה.
 
-## מה נשאר מקומי
+## בחירת מגן
 
-כל המאגרים ציבוריים. שומרים מפתחות במשתני סביבה בלבד. משאירים חומרי אירוע שלא אושרו לפרסום תחת `private/` ותוצאות הרצה תחת `runs/`. אין להעלות לוגים, כתובות פנימיות או קישורי גישה.
+1. מתאימים את המגן לממשק הרשמי כשנקבל אותו. המגן צריך לפעול עצמאית בזמן אמת עם `claude-haiku-5-5`.
+2. בודקים מקומית על נתוני דמה. בסביבת האימון משווים גרסאות בתנאים דומים ככל האפשר ומתעדים את סדר ההרצות כי התוקף לומד.
+3. מעתיקים את [טופס ההשוואה](comparison.md) לקובץ מקומי בתיקיית `runs/` ובוחרים יחד גרסה לכל אחד משני סבבי ההערכה.
+
+המאגר והדרייב פתוחים לציבור. שומרים מפתחות במשתני סביבה בלבד. משאירים חומרי אירוע פרטיים תחת `private/` ותוצאות הרצה תחת `runs/`. אין להעלות לוגים, כתובות פנימיות או קישורי גישה פרטיים.

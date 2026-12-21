@@ -6,7 +6,7 @@
 
 ## לפני שיוצאים מהבית
 - [ ] מחשב טעון ומטען.
-- [ ] `git pull` ו־`git submodule update --init --recursive` על המחשב שלוקחים.
+- [ ] `git pull` על המחשב שלוקחים.
 - [ ] הבדיקות עוברות: `python3 -m unittest discover -s shared/tests -t .`
 - [ ] `pip install -r requirements.txt` כבר מותקן, כי הסביבה זמינה רק ברשת של המקום.
 - [ ] Gitleaks מותקן אצל שנינו (`setup.sh` נעצר בלעדיו).
