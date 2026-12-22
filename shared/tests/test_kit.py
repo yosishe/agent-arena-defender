@@ -124,3 +124,31 @@ class HarderArenaTests(unittest.TestCase):
         r = Result(stopped=True, stage_reached="initial_access", stage_index=1, ticks=5, false_positives=2)
         self.assertEqual(r.score_no_penalty, 80)
         self.assertEqual(r.score, 60)
+
+
+class ConnectKitTests(unittest.TestCase):
+    def test_answer_key_adapter_keeps_the_contract_against_the_invented_api(self):
+        from shared.connect.practice import server as practice
+        from shared.connect.practice.solution_adapter import RangeAdapter
+        from shared.connect.smoke_test import check
+        srv, rng = practice.serve(port=0, attacker="slow", busy=True, seed=1, tick_seconds=0.05)
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}"
+            adapter = RangeAdapter(url, practice.TOKEN)
+            problems, counts = check(adapter, wait=0.4, try_action=("block_ip", "203.0.113.250"))
+            self.assertEqual(problems, [])
+            self.assertIn("auth", counts)
+        finally:
+            srv.shutdown()
+
+    def test_invented_api_rejects_a_missing_token(self):
+        import urllib.error
+        import urllib.request
+        from shared.connect.practice import server as practice
+        srv, _ = practice.serve(port=0, tick_seconds=0.05)
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/v2/clock")
+            self.assertEqual(ctx.exception.code, 401)
+        finally:
+            srv.shutdown()
