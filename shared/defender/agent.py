@@ -27,6 +27,8 @@ WINDOW_TICKS = 6          # how far back the detectors look
 HISTORY_TICKS = 24        # how far back the weak-signal hints look
 LOOK_EVERY = 5            # with no findings, the model still takes a look this often (haiku brain only)
 MAX_ACTIONS_PER_TICK = 3  # guard against a model that blocks everything
+MAX_TRIES_PER_ACTION = 3  # a failed action is retried on later ticks, up to this many tries
+MODEL_TIMEOUT_S = 8       # a slow model call must not freeze the defence while the clock runs
 # Our estimate from the public price list, per million tokens. Check it on the day.
 PRICE_IN, PRICE_OUT = 0.10, 0.50
 
@@ -58,6 +60,7 @@ class Defender:
         self.decisions = []         # every action taken, with its reason, for the debrief
         self.last_tick_seen = 0
         self.done = set()           # (action, target) already taken
+        self.tries = Counter()      # (action, target) -> how many times we asked the arena
         self.memory = []            # short notes the model sees next time
         self.usage = Counter()
         self.log_path = log_path
@@ -90,15 +93,23 @@ class Defender:
             except Exception as err:  # network, rate limit, budget: keep defending with the rules
                 self._log({"tick": now, "model_error": repr(err)})
                 decisions = fallback
-            if decisions is None:     # the model declined to answer: act on the rules, like an error
+            if decisions is None:     # refused, cut off or unclear: act on the rules, like an error
                 decisions = fallback
         for d in decisions[:MAX_ACTIONS_PER_TICK]:
             key = (d["action"], d["target"])
             if key in self.done:
                 continue
-            result = self.adapter.do_action(d["action"], d["target"])
+            try:
+                result = self.adapter.do_action(d["action"], d["target"])
+            except Exception as err:  # the arena did not answer: count it as a failed try
+                result = {"ok": False, "error": repr(err)}
+            self.tries[key] += 1
+            if not result.get("ok") and self.tries[key] < MAX_TRIES_PER_ACTION:
+                self._log({"tick": now, "decision": d, "result": result, "will_retry": True})
+                continue              # not marked done, so the next tick can try again
             self.done.add(key)
-            self.memory.append(f"tick {now}: {d['action']} {d['target']} ({d['reason']})")
+            # keep only a short reason: the model's free text can echo words planted in the logs
+            self.memory.append(f"tick {now}: {d['action']} {d['target']} ({str(d.get('reason', ''))[:80]})")
             self.decisions.append({"tick": now, **d})
             self._log({"tick": now, "decision": d, "result": result, "findings": findings})
 
@@ -106,7 +117,9 @@ class Defender:
     def _client_or_none(self):
         if self._client is None:
             import anthropic  # only needed for the haiku brain
-            self._client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
+            # reads ANTHROPIC_API_KEY from the environment; a short timeout and one retry,
+            # so a slow call falls back to the rules instead of freezing the defence
+            self._client = anthropic.Anthropic(timeout=MODEL_TIMEOUT_S, max_retries=1)
         return self._client
 
     def _summary(self, now, findings, hints=()):
@@ -140,8 +153,9 @@ class Defender:
         self.usage["input_tokens"] += response.usage.input_tokens
         self.usage["output_tokens"] += response.usage.output_tokens
         self.usage["calls"] += 1
-        if response.stop_reason == "refusal":
-            self._log({"tick": now, "refusal": True})
+        if response.stop_reason not in ("tool_use", "end_turn"):
+            # "refusal", or "max_tokens" with a possibly cut-off answer: don't trust it
+            self._log({"tick": now, "stop_reason": response.stop_reason})
             return None
         return [dict(b.input) for b in response.content if b.type == "tool_use" and b.name == "take_action"]
 

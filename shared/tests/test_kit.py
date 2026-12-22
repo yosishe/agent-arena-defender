@@ -227,3 +227,53 @@ class RealismTests(unittest.TestCase):
         self.assertFalse(sim.stopped)                 # its open session still works
         sim.take_action("isolate_host", sim.foothold)
         self.assertTrue(sim.stopped)
+
+
+class RobustnessTests(unittest.TestCase):
+    def test_cut_off_answer_falls_back_to_rules(self):
+        sim = Simulation(seed=1)
+        d = Defender(PracticeAdapter(sim), brain="haiku")
+        d._client = RecordingClient(stop_reason="max_tokens")
+        self.assertTrue(sim.run(d).stopped)
+
+    def test_failed_action_is_retried_then_given_up(self):
+        class Flaky(PracticeAdapter):
+            calls = 0
+            def do_action(self, action, target):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    return {"ok": False, "error": "busy"}
+                return super().do_action(action, target)
+        sim = Simulation(seed=1)
+        d = Defender(Flaky(sim), brain="rules")
+        result = sim.run(d)
+        self.assertTrue(result.stopped)
+        self.assertGreaterEqual(Flaky.calls, 2)
+
+        class Broken(PracticeAdapter):
+            calls = 0
+            def do_action(self, action, target):
+                Broken.calls += 1
+                raise ConnectionError("arena down")
+        sim = Simulation(seed=1)
+        d = Defender(Broken(sim), brain="rules")
+        for _ in range(8):
+            sim.step_once()
+            d(sim)
+        from shared.defender.agent import MAX_TRIES_PER_ACTION
+        per_action = max(d.tries.values())
+        self.assertEqual(per_action, MAX_TRIES_PER_ACTION)
+
+    def test_model_client_has_a_timeout(self):
+        try:
+            import anthropic
+        except ImportError:
+            self.skipTest("anthropic is not installed")
+        seen = {}
+        real = anthropic.Anthropic
+        anthropic.Anthropic = lambda **kw: seen.update(kw) or object()
+        try:
+            Defender(PracticeAdapter(Simulation(seed=1)), brain="haiku")._client_or_none()
+        finally:
+            anthropic.Anthropic = real
+        self.assertIn("timeout", seen)
