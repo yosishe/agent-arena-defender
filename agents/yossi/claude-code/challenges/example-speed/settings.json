@@ -1,5 +1,6 @@
 {
  "act_at": {
-  "block_ip": 1
+  "block_ip": 1,
+  "isolate_host": 1
  }
 }

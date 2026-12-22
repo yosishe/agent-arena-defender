@@ -5,13 +5,16 @@
             and malware with the name of a normal program (from research/agents/design_check.py)
   varied    also changes how the attacker gets in, and every name and address, per seed. Employees
             use the servers from their own machines, so not all internal traffic is the attacker
-  quiet     the varied office for 100 ticks with no attacker at all. Every action here is a mistake
+  offices   four richer organisations with attackers who neither scan nor guess (offices.py)
+  quiet     the varied office, and those four, for 100 ticks with no attacker at all.
+            Every action here is a mistake
 
 The held-out games are in heldout/arenas.py. Nothing was tuned on them.
 """
 import copy
 import random
 
+from offices import OFFICES as RICH
 from shared.arena.sim import ATTACKERS, HOSTS, USERS, WORKSTATIONS, Simulation
 
 
@@ -116,19 +119,62 @@ class VariedArena(HardArena):
 OFFICES = [dict(busy=False, noise=1.0), dict(busy=True, noise=3.0)]
 
 
-KINDS = ["practice", "hard", "varied", "quiet"]
+KINDS = ["practice", "hard", "varied", "offices", "quiet"]
+
+
+CLASSES = {"practice": Simulation, "hard": HardArena, "varied": VariedArena}
 
 
 def games(kind, seeds):
-    """Every attacker style in both offices, for each seed. Yields (attacker, game)."""
-    for office in OFFICES:
-        for seed in seeds:
+    """Yields (attacker, make), where make(quiet=False) builds the game. With quiet=True it is the
+    same office on another day, with no attacker: that is what a recording of normal work looks like."""
+    def maker(cls, **kw):
+        def make(quiet=False):
+            return an_ordinary_day(cls, kw) if quiet else cls(**kw)
+        # the same office with another attacker has the same ordinary day, so its recording is made once
+        make.office = (cls.__name__, tuple(sorted((k, v) for k, v in kw.items() if k != "attacker")))
+        return make
+
+    for seed in seeds:
+        if kind == "offices":
+            for name, cls in RICH.items():
+                yield name, maker(cls, seed=seed)
+            continue
+        for office in OFFICES:
             if kind == "quiet":
-                yield "nobody", VariedArena(seed=seed, quiet=True, attacker="standard", **office)
+                yield "nobody", maker(VariedArena, seed=seed, quiet=True, attacker="standard", **office)
                 continue
             for attacker in ATTACKERS + ([] if kind == "practice" else ["patient"]):
-                cls = {"practice": Simulation, "hard": HardArena, "varied": VariedArena}[kind]
-                yield attacker, cls(seed=seed, attacker=attacker, **office)
+                yield attacker, maker(CLASSES[kind], seed=seed, attacker=attacker, **office)
+        if kind == "quiet":
+            for name, cls in RICH.items():
+                yield "nobody", maker(cls, seed=seed + 50_000, quiet=True)
+
+
+def an_ordinary_day(cls, kw):
+    game = cls(**{**kw, "quiet": True}) if cls not in (Simulation, HardArena) else cls(**kw)
+    game.rng = random.Random(f"ordinary day {kw.get('seed')}")
+    if hasattr(game, "extra"):
+        game.extra = random.Random(f"ordinary extra {kw.get('seed')}")
+    game._attack = lambda: None
+    return game
+
+
+_recordings = {}
+
+
+def recording(make, ticks=150):
+    """The logs of an ordinary day in the same office, before the game."""
+    key = getattr(make, "office", None)
+    if key is None or key not in _recordings:
+        game = make(quiet=True)
+        for _ in range(ticks):
+            game.step_once()
+        log = game.query_logs(limit=1_000_000)
+        if key is None:
+            return log
+        _recordings[key] = log
+    return _recordings[key]
 
 
 def is_right(sim, action, target):

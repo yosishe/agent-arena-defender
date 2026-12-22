@@ -7,6 +7,7 @@ import copy
 
 DEFAULTS = {
     "memory_ticks": 24,          # how long a sign stays in the case file
+    "learn_ticks": 20,           # without a recording of ordinary work, the first ticks serve as one
     "act_at": {"block_ip": 2, "disable_account": 2, "isolate_host": 2, "kill_process": 2},
     # Cases with this many points, but below act_at, go to Haiku. 99 = Haiku never decides on this action.
     "ask_model_at": {"block_ip": 1, "disable_account": 1, "isolate_host": 1, "kill_process": 1},

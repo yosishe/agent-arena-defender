@@ -17,9 +17,9 @@ MAX_TRIES = 3            # a failed action is tried again on later ticks, up to 
 
 
 class Defender:
-    def __init__(self, adapter, settings, judge=None, log_path=None):
+    def __init__(self, adapter, settings, judge=None, log_path=None, recording=()):
         self.adapter, self.s, self.judge, self.log_path = adapter, settings, judge, log_path
-        self.file = CaseFile(settings)
+        self.file = CaseFile(settings, recording)
         self.allowed = None        # action names the arena accepts, read once
         self.seen_until = 0
         self.done = {}             # (action, target) -> tick

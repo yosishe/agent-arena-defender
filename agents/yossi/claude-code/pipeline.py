@@ -4,6 +4,7 @@
     python3 agents/yossi/claude-code/pipeline.py tune    --challenge real     # free, one to two minutes
     python3 agents/yossi/claude-code/pipeline.py measure --challenge real     # Haiku, about one cent
     python3 agents/yossi/claude-code/pipeline.py play    --challenge real --brain haiku
+    python3 agents/yossi/claude-code/pipeline.py record  --adapter module:Class            # ordinary work, no actions
     python3 agents/yossi/claude-code/pipeline.py live    --challenge real --brain haiku --adapter module:Class
 
 "real" is a folder under challenges/ that holds challenge.json.
@@ -31,7 +32,7 @@ import haiku
 from defender import Defender
 
 RUNS = REPO / "runs"                      # git ignores it
-TUNE_SEEDS, CONFIRM_SEEDS, CHECK_SEEDS = range(0, 12), range(2000, 2012), range(5000, 5016)
+TUNE_SEEDS, CONFIRM_SEEDS, CHECK_SEEDS = range(0, 8), range(2000, 2008), range(5000, 5012)
 MIN_GAIN = 0.5                            # smaller differences are noise, not a reason to change
 
 # One knob at a time. Each line: the setting, and the other values worth trying.
@@ -93,7 +94,7 @@ def pick(challenge, pool, say=print):
     for round_number in range(8):
         options = [(key, v) for key, values in KNOBS for v in values if merged(chosen, key, v) != chosen]
         jobs = [(merged(chosen, key, v), challenge, TUNE_SEEDS) for key, v in options]
-        gains = sorted(((statistics.mean(r) - best, key, v) for r, (key, v) in zip(pool.map(_score, jobs), options)),
+        gains = sorted(((statistics.mean(r) - best, key, v) for r, (key, v) in zip(pool.map(_score, jobs, 1), options)),
                        key=lambda g: -g[0])
         if round_number == 0:
             say("What to change first (gain in points when changed alone):")
@@ -280,10 +281,15 @@ def cmd_play(args):
     """A practice game on a real clock: ticks pass while Haiku thinks, like in the event."""
     from shared.debrief.debrief import debrief
     c, settings = ch.load(args.challenge), ch.load_settings(args.challenge)
-    kind = {"practice": arenas.Simulation, "hard": arenas.HardArena, "varied": arenas.VariedArena}[args.arena]
-    sim = kind(seed=args.seed, attacker=args.attacker, busy=args.busy, noise=3.0 if args.busy else 1.0)
+    if args.arena in arenas.RICH:
+        cls, kw = arenas.RICH[args.arena], {"seed": args.seed}
+    else:
+        cls = arenas.CLASSES[args.arena]
+        kw = {"seed": args.seed, "attacker": args.attacker, "busy": args.busy, "noise": 3.0 if args.busy else 1.0}
+    sim = cls(**kw)
+    ordinary = [] if args.no_recording else arenas.recording(lambda quiet: arenas.an_ordinary_day(cls, kw))
     adapter, judge, log = bench.GameAdapter(sim, c), make_judge(args, c), new_log("play")
-    defender = Defender(adapter, settings, judge, log)
+    defender = Defender(adapter, settings, judge, log, ordinary)
     tick = args.tick_seconds if args.tick_seconds is not None else c["clock"]["tick_seconds"]
 
     def turn(s):
@@ -298,13 +304,40 @@ def cmd_play(args):
                    "truth": sim.truth(), "decisions": defender.decisions}))
 
 
+def read_recording(paths):
+    """Recorded events, one JSON object per line, from any number of files."""
+    out = []
+    for path in paths:
+        out += [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+    return out
+
+
+def cmd_record(args):
+    """Watch without acting, and save the events. Best while nobody attacks: this becomes "normal"."""
+    from shared.connect.smoke_test import load
+    adapter, seen, events, start = load(args.adapter), 0, [], time.monotonic()
+    while time.monotonic() - start < args.seconds:
+        events += adapter.fetch_logs(since=seen + 1)
+        seen = adapter.now()
+        if hasattr(adapter, "status") and adapter.status().get("state", "running") != "running":
+            break
+        time.sleep(args.every)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), encoding="utf-8")
+    print(f"Saved {len(events)} events to {out}. If an attack was running, cut the file before its first sign.")
+
+
 def cmd_live(args):
     """Against a running arena, through an adapter (see shared/connect/CONNECT.md)."""
     from shared.connect.smoke_test import load
     c, settings = ch.load(args.challenge), ch.load_settings(args.challenge)
     judge, log = make_judge(args, c), new_log("live")
     adapter = load(args.adapter)
-    defender = Defender(adapter, settings, judge, log)
+    ordinary = read_recording(args.recording)
+    if not ordinary:
+        print("No recording of ordinary work. The agent is much weaker this way: see `record`.")
+    defender = Defender(adapter, settings, judge, log, ordinary)
     start, slowest, problems = time.monotonic(), 0.0, 0
     while time.monotonic() - start < args.max_seconds:
         begin = time.monotonic()
@@ -328,7 +361,7 @@ def cmd_live(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
-    parsers = {name: sub.add_parser(name) for name in ("check", "tune", "measure", "play", "live")}
+    parsers = {name: sub.add_parser(name) for name in ("check", "tune", "measure", "play", "record", "live")}
     for q in parsers.values():
         q.add_argument("--challenge", default="default")
     for name in ("measure", "play", "live"):
@@ -348,17 +381,22 @@ def main():
     m.add_argument("--repeat", type=int, default=1)
     m.add_argument("--cases", help="another exam file, for example private/exam.json made from real logs")
     g = parsers["play"]
-    g.add_argument("--arena", choices=["practice", "hard", "varied"], default="varied")
+    g.add_argument("--arena", choices=["practice", "hard", "varied", *arenas.RICH], default="varied")
+    g.add_argument("--no-recording", action="store_true")
     g.add_argument("--attacker", choices=arenas.ATTACKERS, default="slow")
     g.add_argument("--seed", type=int, default=1)
     g.add_argument("--busy", action="store_true")
     g.add_argument("--tick-seconds", type=float)
-    v = parsers["live"]
-    v.add_argument("--adapter", required=True, help="module:Class")
-    v.add_argument("--every", type=float, default=0.25, help="seconds between turns")
+    r, v = parsers["record"], parsers["live"]
+    for q in (r, v):
+        q.add_argument("--adapter", required=True, help="module:Class")
+        q.add_argument("--every", type=float, default=0.25, help="seconds between turns")
+    r.add_argument("--seconds", type=float, default=300)
+    r.add_argument("--out", default="private/ordinary.jsonl", help="git ignores private/")
+    v.add_argument("--recording", nargs="*", default=[], help="files made by `record`")
     v.add_argument("--max-seconds", type=float, default=1200)
     args = p.parse_args()
-    {"check": cmd_check, "tune": cmd_tune, "measure": cmd_measure, "play": cmd_play, "live": cmd_live}[args.command](args)
+    {"check": cmd_check, "tune": cmd_tune, "measure": cmd_measure, "play": cmd_play, "record": cmd_record, "live": cmd_live}[args.command](args)
 
 
 if __name__ == "__main__":

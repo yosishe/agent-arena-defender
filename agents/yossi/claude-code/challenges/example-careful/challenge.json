@@ -22,6 +22,7 @@
     "never_touch": []
   },
   "log_kinds": ["auth", "conn", "transfer", "group_change"],
+  "can_record_ordinary_work": true,
   "clock": {"tick_seconds": 2.0},
   "haiku": {"answer_seconds": 4.0, "acts_on_innocent": 0.2, "misses_attack": 0.2},
   "attackers": {"standard": 1, "slow": 1, "fast": 1, "adaptive": 1, "patient": 1},

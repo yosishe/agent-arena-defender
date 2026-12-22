@@ -10,6 +10,7 @@ structure is worth IF Haiku judges that well: the stand-in knows the truth and e
 import argparse
 import statistics
 import sys
+from multiprocessing import Pool
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,7 +23,7 @@ from haiku import StandInJudge
 from shared.arena.sim import ACTIONS
 from shared.defender.agent import Defender as Baseline
 
-TUNE, CHECK = range(0, 40), range(5000, 5040)
+TUNE, CHECK = range(0, 24), range(5000, 5024)
 KINDS = arenas.KINDS
 
 
@@ -57,9 +58,11 @@ class GameAdapter:
         return self.sim.take_action(action, target)
 
 
-def play(sim, make_defender, challenge):
+def play(make, make_defender, challenge, recorded=True):
+    sim = make()
     adapter = GameAdapter(sim, challenge)
-    result = sim.run(make_defender(adapter, sim))
+    log = [e for e in arenas.recording(make) if e["kind"] in challenge["log_kinds"]] if recorded else []
+    result = sim.run(make_defender(adapter, sim, log))
     if getattr(sim, "quiet", False):         # nobody attacked: full points, minus what we broke
         result.stopped, result.stage_index = True, 0
     return {"score": ch.score(result, adapter.wrong, challenge), "stopped": result.stopped,
@@ -68,21 +71,23 @@ def play(sim, make_defender, challenge):
 
 def ours(settings, challenge, rates=None, model_ticks=None):
     """rates=None: code only. Otherwise a stand-in judge with these two error rates."""
-    def make(adapter, sim):
+    def make(adapter, sim, recording):
         judge = None
         if rates is not None:
             judge = StandInJudge(sim, rates, model_ticks or ch.model_ticks(challenge))
-        return Defender(adapter, settings, judge)
+        return Defender(adapter, settings, judge, recording=recording)
     return make
 
 
-def baseline(adapter, sim):
+def baseline(adapter, sim, recording):
     return Baseline(adapter, brain="rules")
 
 
-def run(make_defender, challenge, kinds=KINDS, seeds=TUNE):
-    """{arena kind: [(attacker, game summary)]}"""
-    return {k: [(a, play(sim, make_defender, challenge)) for a, sim in arenas.games(k, seeds)] for k in kinds}
+def run(make_defender, challenge, kinds=KINDS, seeds=TUNE, recorded=None):
+    """{arena kind: [(attacker, game summary)]}. recorded: did we record an ordinary day first?"""
+    if recorded is None:
+        recorded = challenge["can_record_ordinary_work"]
+    return {k: [(a, play(make, make_defender, challenge, recorded)) for a, make in arenas.games(k, seeds)] for k in kinds}
 
 
 def mean(rows, field):
@@ -102,32 +107,49 @@ def print_table(rows_by_name, challenge):
               + "".join(f"{ch.average(results[k], challenge):>10.1f}" for k in kinds))
 
 
+ROWS = {                                     # name: (the stand-in's error rates, its delay, was an ordinary day recorded)
+    "baseline: shared rules": None,
+    "ours, code only": (None, None, True),
+    "ours, code only, no recording": (None, None, False),
+    "ours + stand-in, errs 2% / 20%": ((0.02, 0.2), None, True),
+    "ours + stand-in, errs 10% / 20%": ((0.1, 0.2), None, True),
+    "ours + stand-in, coin flip": ((0.5, 0.5), None, True),
+}
+
+
+def _part(job):
+    name, kind, challenge_name, group = job
+    challenge, settings = ch.load(challenge_name), ch.load_settings(challenge_name)
+    if ROWS[name] is None:
+        make, recorded = baseline, False
+    else:
+        rates, ticks, recorded = ROWS[name]
+        make = ours(settings, challenge, rates, ticks)
+    if group == "heldout":
+        from heldout.arenas import HOLDOUT2 as HOLDOUT
+        games = [(kind, lambda quiet=False, s=s: HOLDOUT[kind](s, quiet=quiet)) for s in range(100)]
+        return [(a, play(m, make, challenge, recorded)) for a, m in games]
+    return run(make, challenge, [kind], CHECK if group == "check" else TUNE, recorded)[kind]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--check", action="store_true")
     p.add_argument("--heldout", action="store_true")
     p.add_argument("--challenge", default="default", help="a folder name under challenges/")
     args = p.parse_args()
-    challenge = ch.load(args.challenge)
-    settings = ch.load_settings(args.challenge)
+    group = "heldout" if args.heldout else "check" if args.check else "tune"
+    kinds = KINDS
     if args.heldout:
-        from heldout.arenas import HOLDOUT
-        seeds = range(100)
-
-        def go(make):
-            return {k: [(k, play(f(s), make, challenge)) for s in seeds] for k, f in HOLDOUT.items()}
-    else:
-        def go(make):
-            return run(make, challenge, seeds=CHECK if args.check else TUNE)
-    print(f"challenge={args.challenge}, a model answer takes {ch.model_ticks(challenge)} ticks")
-    print_table({
-        "baseline: shared rules": go(baseline),
-        "ours, code only": go(ours(settings, challenge)),
-        "ours + stand-in, 10% wrong": go(ours(settings, challenge, (0.1, 0.1))),
-        "ours + stand-in, 30% wrong": go(ours(settings, challenge, (0.3, 0.3))),
-        "ours + stand-in, coin flip": go(ours(settings, challenge, (0.5, 0.5))),
-        "ours + stand-in, 10%, 10 ticks": go(ours(settings, challenge, (0.1, 0.1), 10)),
-    }, challenge)
+        from heldout.arenas import HOLDOUT2 as HOLDOUT
+        kinds = list(HOLDOUT)
+    challenge = ch.load(args.challenge)
+    print(f"challenge={args.challenge}, games={group}, a model answer takes {ch.model_ticks(challenge)} ticks. "
+          "Errs 2% / 20% = acts on 2% of the innocent cases, misses 20% of the attacks")
+    jobs = [(name, kind, args.challenge, group) for name in ROWS for kind in kinds]
+    with Pool() as pool:
+        parts = dict(zip(jobs, pool.map(_part, jobs)))
+    print_table({name: {k: parts[(name, k, args.challenge, group)] for k in kinds} for name in ROWS}, challenge)
 
 
 if __name__ == "__main__":

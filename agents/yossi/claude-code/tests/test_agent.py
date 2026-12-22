@@ -86,6 +86,23 @@ class CaseFileTests(unittest.TestCase):
                {"tick": 2, "kind": "proc", "host": "ws-01", "user": "dana", "name": "chrome.exe"}], now=3)
         self.assertEqual(f.cases(), {})
 
+    def test_a_recording_of_ordinary_work_tells_new_from_usual(self):
+        usual = {"tick": 1, "kind": "proc", "host": "ws-01", "user": "dana", "name": "payroll.exe"}
+        f = CaseFile(S, recording=[usual])
+        f.add([usual], now=1)
+        self.assertEqual(f.cases(), {})
+        f.add([{**usual, "name": "tar.exe"}], now=1)
+        self.assertIn(("kill_process", "tar.exe"), f.cases())
+
+    def test_recording_of_a_practice_office_has_no_attacker_in_it(self):
+        for kind in arenas.KINDS:
+            _, make = next(arenas.games(kind, [3]))
+            game, bad = make(), set()
+            game.run(None)
+            bad |= set(game.attacker_ips)
+            seen = {e.get(k) for e in arenas.recording(make) for k in ("src_ip", "dst_ip")}
+            self.assertFalse(bad & seen, kind)
+
     def test_broken_log_lines_are_skipped(self):
         f = CaseFile(S)
         f.add([{"tick": 1, "kind": "auth"}, {"kind": "conn"}, {}, {"tick": 1, "kind": "transfer", "host": "a", "dst_ip": "b", "bytes": "many"},
@@ -259,7 +276,8 @@ class BenchmarkTests(unittest.TestCase):
         self.assertGreater(ours, bench.overall(bench.run(bench.baseline, C, seeds=seeds), C) + 15)
 
     def test_asking_what_is_right_does_not_change_the_game(self):
-        for _, sim in arenas.games("varied", [1]):
+        for _, make in arenas.games("varied", [1]):
+            sim = make()
             for _ in range(6):
                 sim.step_once()
             before = (sim.false_positives, set(sim.isolated_hosts), len(sim.actions), len(sim.events))

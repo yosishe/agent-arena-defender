@@ -49,10 +49,11 @@ class Recorder:
 def collect(seeds, challenge, settings):
     """At most two cases from one game, so that one story does not fill the exam."""
     found = []
-    for kind in ("hard", "varied", "quiet"):
-        for _, sim in arenas.games(kind, seeds):
-            game = []
-            sim.run(Defender(bench.GameAdapter(sim, challenge), settings, Recorder(sim, challenge, game)))
+    for kind in ("varied", "offices", "quiet"):
+        for _, make in arenas.games(kind, seeds):
+            sim, game = make(), []
+            sim.run(Defender(bench.GameAdapter(sim, challenge), settings, Recorder(sim, challenge, game),
+                             recording=arenas.recording(make)))
             found += random.Random(len(found)).sample(game, min(2, len(game)))
     return found
 
