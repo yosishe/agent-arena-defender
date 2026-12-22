@@ -49,3 +49,43 @@ def detect(events):
             seen.add(f)
             out.append(f)
     return out
+
+
+def weak_signals(events):
+    """Hints that are too weak to act on alone, for the model to weigh.
+
+    The fixed detectors above need a lot of evidence in a short window, so a
+    quiet attacker stays under them. These look at a longer history and report
+    small things in plain words. Nothing here acts by itself.
+    """
+    hints = []
+    failed_by_user = defaultdict(set)
+    failed_count = Counter()
+    ports = defaultdict(set)
+    internal = defaultdict(set)
+    sent = Counter()
+    for e in events:
+        k = e["kind"]
+        src = str(e.get("src_ip", ""))
+        outside = src and not src.startswith("10.") and not src.startswith("host:")
+        if k == "auth" and not e["success"] and outside:
+            failed_by_user[e["user"]].add(src)
+            failed_count[(e["user"], src)] += 1
+        elif k == "conn" and outside:
+            ports[src].add(e["port"])
+        elif k == "conn" and src.startswith("host:"):
+            internal[src[5:]].add(e["dst_host"])
+        elif k == "transfer":
+            sent[e["dst_ip"]] += e["bytes"]
+    for user, ips in failed_by_user.items():
+        total = sum(failed_count[(user, ip)] for ip in ips)
+        hints.append(f"account {user}: {total} failed logins from outside address(es) {', '.join(sorted(ips))}")
+    for ip, p in ports.items():
+        if len(p) >= 2:
+            hints.append(f"outside address {ip} touched {len(p)} different ports")
+    for host, dsts in internal.items():
+        hints.append(f"host {host} opened connections to other internal hosts: {', '.join(sorted(dsts))}")
+    for ip, total in sent.items():
+        if total >= 10_000_000:
+            hints.append(f"{total // 1_000_000} MB sent in total to outside address {ip}")
+    return hints

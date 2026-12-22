@@ -32,7 +32,7 @@ def blind_isolate_all(sim):
             sim.take_action("isolate_host", host)
 
 
-def evaluate(brain="rules", prompt="v1", seeds=SEEDS, attackers=ATTACKERS, delay=2):
+def evaluate(brain="rules", prompt="v2", seeds=SEEDS, attackers=ATTACKERS, delay=2):
     rows, total_cost = [], 0.0
     for name, kw in SCENARIOS:
         if kw["attacker"] not in attackers:
@@ -66,7 +66,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--brain", choices=["none", "blind", "rules", "haiku"], default="rules")
     p.add_argument("--delay", type=int, default=2, help="ticks between asking for an action and its effect")
-    p.add_argument("--prompt", default="v1")
+    p.add_argument("--prompt", default="v2")
     p.add_argument("--seeds", type=int, default=len(SEEDS), help="fewer seeds = cheaper haiku runs")
     p.add_argument("--attacker", choices=ATTACKERS, action="append", help="limit to these attackers")
     args = p.parse_args()
