@@ -91,3 +91,36 @@ class FallbackTests(unittest.TestCase):
         d = Defender(PracticeAdapter(sim), brain="haiku")
         d._client = BrokenClient()
         self.assertTrue(sim.run(d).stopped)
+
+
+class HarderArenaTests(unittest.TestCase):
+    def test_every_attacker_wins_with_no_defender(self):
+        from shared.arena.sim import ATTACKERS
+        for attacker in ATTACKERS:
+            self.assertFalse(Simulation(seed=2, attacker=attacker).run(None).stopped, attacker)
+
+    def test_slow_attacker_stays_under_scan_threshold_in_one_window(self):
+        sim = Simulation(seed=1, attacker="slow")
+        for _ in range(6):
+            sim.step_once()
+        scans = [e for e in sim.events if e["kind"] == "conn" and e["src_ip"] == sim.attacker_ip]
+        self.assertLess(len({e["port"] for e in scans}), rules.SCAN_PORT_THRESHOLD)
+
+    def test_busy_office_makes_suspicious_looking_normal_events(self):
+        sim = Simulation(seed=0, busy=True)
+        for _ in range(30):
+            sim._benign(); sim._busy_office(); sim.tick += 1
+        self.assertTrue(rules.detect(sim.events))   # rules fire on activity that is not an attack
+
+    def test_blocking_the_backup_server_is_a_wrong_action(self):
+        from shared.arena.sim import BACKUP_IP
+        sim = Simulation(seed=1, busy=True)
+        sim.step_once()
+        sim.take_action("block_ip", BACKUP_IP)
+        self.assertEqual(sim.false_positives, 1)
+
+    def test_scores_with_and_without_penalty(self):
+        from shared.arena.sim import Result
+        r = Result(stopped=True, stage_reached="initial_access", stage_index=1, ticks=5, false_positives=2)
+        self.assertEqual(r.score_no_penalty, 80)
+        self.assertEqual(r.score, 60)
