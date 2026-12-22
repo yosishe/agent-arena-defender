@@ -97,6 +97,7 @@ class HaikuJudge:
         self.meaning = {a: v["what_it_does"] for a, v in challenge["actions"].items()}
         self.pool = ThreadPoolExecutor(max_workers=workers)
         self.workers, self.waiting, self.answers = workers, [], []
+        self.asked = {}                           # future -> the question, kept so real cases can become an exam
         self.failures, self.rest_until = 0, 0.0
 
     def ask(self, question):
@@ -106,7 +107,9 @@ class HaikuJudge:
             return False
         case = question["case"]
         text = case_text(question, self.meaning[case.action])
-        self.waiting.append((case.key, self.pool.submit(ask_once, self.client, self.system, text, self.effort, self.forced)))
+        future = self.pool.submit(ask_once, self.client, self.system, text, self.effort, self.forced)
+        self.asked[future] = {"action": case.action, "signs": list(case.signs), "right": "?", "text": text}
+        self.waiting.append((case.key, future))
         return True
 
     def collect(self, now):
@@ -119,6 +122,10 @@ class HaikuJudge:
         if self.failures >= 3:                    # the model is down: stop asking for a while, code is enough
             self.failures, self.rest_until = 0, time.monotonic() + 15
         return ready
+
+    def as_exam(self):
+        """Every question and answer. A person fills in "right", and `measure --cases` can use the file."""
+        return {"tune": [{**q, "answer": f.result()} for f, q in self.asked.items() if f.done() and not f.cancelled()]}
 
     def close(self):
         self.pool.shutdown(wait=False, cancel_futures=True)

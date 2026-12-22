@@ -218,6 +218,9 @@ def cmd_measure(args):
     need_key(args)
     file = Path(args.cases) if args.cases else exam.FILE
     cases = json.loads(file.read_text(encoding="utf-8"))[args.group]
+    cases = [x for x in cases if x["right"] in ("act", "wait")]      # skip real cases nobody labelled yet
+    if not cases:
+        raise SystemExit(f'No case in {file} has "right": "act" or "wait" yet. Fill it in first.')
     cases = (cases[:args.calls] if args.calls else cases) * args.repeat
     print(f"{len(cases)} calls to {haiku.MODEL}, effort {args.effort}{', forced' if args.forced else ''}. "
           f"Expected cost: about ${len(cases) * c['budget']['usd_per_haiku_call']:.3f}")
@@ -274,6 +277,9 @@ def finish(judge, defender, log):
         judge.close()
         good = sum(a["decision"] != "none" for a in judge.answers)
         print(f"Haiku: {len(judge.answers)} answers, {good} usable, ${haiku.cost(judge.answers):.4f}")
+        questions = log.with_suffix(".questions.json")
+        questions.write_text(json.dumps(judge.as_exam(), ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"questions: {questions.relative_to(REPO)}")
     print(f"log: {log.relative_to(REPO)}")
 
 

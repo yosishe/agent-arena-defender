@@ -123,7 +123,7 @@ class CaseFile:
                         visited[e["user"]].add(e["host"])
                 else:
                     refused[(e["user"], src[5:])].add(e["host"])
-            elif kind == "group_change" and e["group"].lower().startswith("admin"):
+            elif kind == "group_change" and "admin" in str(e["group"]).lower():
                 if "admin" in new or not self.habits.recorded:
                     account(e["user"], "became_admin", f"was added to {e['group']} on {e['host']}")
             elif kind == "proc" and e["name"] not in self.s["known_programs"] and ("program" in new or not self.habits.recorded):
