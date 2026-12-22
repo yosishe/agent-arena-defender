@@ -3,6 +3,7 @@
     python3 agents/yossi/claude-code/pipeline.py check   --challenge real
     python3 agents/yossi/claude-code/pipeline.py tune    --challenge real     # free, one to two minutes
     python3 agents/yossi/claude-code/pipeline.py measure --challenge real     # Haiku, about one cent
+    python3 agents/yossi/claude-code/pipeline.py games   --challenge real     # whole games with the real Haiku
     python3 agents/yossi/claude-code/pipeline.py play    --challenge real --brain haiku
     python3 agents/yossi/claude-code/pipeline.py record  --adapter module:Class            # ordinary work, no actions
     python3 agents/yossi/claude-code/pipeline.py live    --challenge real --brain haiku --adapter module:Class
@@ -13,6 +14,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import statistics
 import sys
 import time
@@ -29,6 +31,7 @@ import bench
 import challenge as ch
 import exam
 import haiku
+import settings as st
 from defender import Defender
 
 RUNS = REPO / "runs"                      # git ignores it
@@ -46,6 +49,7 @@ KNOBS = [
     ("ask_model_at", [{"disable_account": 99}]),
     ("ask_model_at", [{"isolate_host": 99}]),
     ("ask_model_at", [{"kill_process": 99}]),
+    ("ask_model_at", [{"disable_account": 99, "isolate_host": 99, "kill_process": 99}]),   # Haiku decides only on addresses
     ("max_isolations", [1, 2]),
 ]
 
@@ -60,8 +64,9 @@ def cmd_check(args):
     print(f"- Allowed actions: {', '.join(allowed)}. Evidence: {', '.join(c['log_kinds'])}.")
     print(f"- Money: about {int(b['usd_total'] / (b['usd_per_attacker_game'] + 10 * b['usd_per_haiku_call']))} games, "
           "almost all of it spent by the attacker.")
-    if c["every_action_must_go_through_haiku"]:
-        print("- Clear cases also go to Haiku first. Code acts only if no answer came in time.")
+    print({"code_and_haiku": "- Code acts by itself on clear cases. Haiku decides the unclear ones.",
+           "haiku_first": "- Haiku decides every case. Code acts on a clear one only if no answer came in time.",
+           "haiku_only": "- Nothing happens without Haiku. If it is down, nobody defends."}[c["who_may_act"]])
 
 
 # ---------- tune ----------
@@ -71,11 +76,14 @@ def _score(job):
     changes, challenge, seeds = job
     s = ch.settings_for(challenge, changes)
     return [bench.overall(bench.run(bench.ours(s, challenge, error), challenge, seeds=seeds), challenge)
-            for error in (None, rates(challenge))]
+            for error in ((rates(challenge),) * 2 if challenge["who_may_act"] == "haiku_only" else (None, rates(challenge)))]
 
 
 def rates(c):
-    return c["haiku"]["acts_on_innocent"], c["haiku"]["misses_attack"]
+    """Per action if `games --save` measured it, because Haiku's errors differ a lot between actions."""
+    average = c["haiku"]["acts_on_innocent"], c["haiku"]["misses_attack"]
+    by_action = c["haiku"].get("by_action")
+    return {a: by_action.get(a, average) for a in c["actions"]} if by_action else average
 
 
 def merged(changes, key, value):
@@ -150,8 +158,9 @@ def _with_model(job):
 
 
 # ---------- measure ----------
-def verdicts(answers, cases, challenge):
-    """[(passed, what we checked, result, what to do if it failed)]"""
+def verdicts(answers, cases, challenge, timed=True):
+    """[(passed, what we checked, result, what to do if it failed)]. timed=False leaves out the delay,
+    for calls that did not go straight to the API."""
     n = len(answers)
     clean = [a for a in answers if a["decision"] != "none"]
     seconds = sorted(a["seconds"] for a in answers)
@@ -162,9 +171,11 @@ def verdicts(answers, cases, challenge):
     innocent, missed = error_rates(answers, cases)
     p90 = seconds[max(0, math.ceil(0.9 * n) - 1)]
     problems = sorted({a["why"] for a in answers if a["why"] not in ("", "refused", "cut off")})
-    return [
+    delay = [
         (in_time >= 0.9, "delay", f"middle {statistics.median(seconds):.1f}s, 9 of 10 within {p90:.1f}s, we assumed {limit}s",
          "run again with --save, then tune. Then try --forced"),
+    ] if timed else []
+    return delay + [
         (refused / n <= 0.05, "refusals", f"{refused} of {n}",
          "find the refused cases in the runs/ file and make the wording in prompt.md calmer"),
         (cut / n <= 0.05, "cut-off answers", f"{cut} of {n}", "raise max_tokens in haiku.py"),
@@ -214,8 +225,36 @@ class FakeClient:
 
 
 def need_key(args):
-    if not args.fake and not os.environ.get("ANTHROPIC_API_KEY"):
-        raise SystemExit("Set ANTHROPIC_API_KEY in this terminal first. Never write it into a file in this repo.")
+    if args.fake:
+        return
+    if args.via == "claude-code":
+        if args.forced:
+            raise SystemExit("--forced works only through the API.")
+        if not shutil.which("claude"):
+            raise SystemExit("There is no `claude` command here. Install Claude Code and sign in, or use --via api.")
+        return
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit("Set ANTHROPIC_API_KEY in this terminal first. Never write it into a file in this repo.\n"
+                         "No key? --via claude-code asks the same model through your Claude account.")
+
+
+def real_client(args, patience=15):
+    """patience: seconds before a call is given up, if --timeout was not given."""
+    make = haiku.ClaudeCodeClient if args.via == "claude-code" else haiku.make_client
+    return make(args.timeout or patience)
+
+
+def p90_of(seconds):
+    return sorted(seconds)[max(0, math.ceil(0.9 * len(seconds)) - 1)]
+
+
+def say_claude_code_delay(answers):
+    seconds = [a["seconds"] for a in answers]
+    inner = [a["model_seconds"] for a in answers if "model_seconds" in a]
+    print(f"\nNOT a measurement of Haiku's speed in the event, because these calls went through Claude Code:"
+          f"\n  whole call, with starting the program   middle {statistics.median(seconds):.1f}s, 9 of 10 within {p90_of(seconds):.1f}s")
+    if inner:
+        print(f"  the model call inside it                middle {statistics.median(inner):.1f}s, 9 of 10 within {p90_of(inner):.1f}s")
 
 
 def cmd_measure(args):
@@ -227,16 +266,20 @@ def cmd_measure(args):
     if not cases:
         raise SystemExit(f'No case in {file} has "right": "act" or "wait" yet. Fill it in first.')
     cases = (cases[:args.calls] if args.calls else cases) * args.repeat
-    print(f"{len(cases)} calls to {haiku.MODEL}, effort {args.effort}{', forced' if args.forced else ''}. "
-          f"Expected cost: about ${len(cases) * c['budget']['usd_per_haiku_call']:.3f}")
-    client = FakeClient(args.fake, cases) if args.fake else haiku.make_client(args.timeout)
+    through_cc = args.via == "claude-code" and not args.fake
+    price = ("Through Claude Code, on your Claude account." if through_cc
+             else f"Expected cost: about ${len(cases) * c['budget']['usd_per_haiku_call']:.3f}")
+    print(f"{len(cases)} calls to {haiku.MODEL}, effort {args.effort}{', forced' if args.forced else ''}. {price}")
+    client = FakeClient(args.fake, cases) if args.fake else real_client(args, 60 if through_cc else 15)
     system = haiku.system_prompt(c)
     with ThreadPoolExecutor(max_workers=3) as pool:       # like the agent: a few questions at a time
         answers = list(pool.map(lambda x: haiku.ask_once(client, system, x["text"], args.effort, args.forced), cases))
-    results = verdicts(answers, cases, c)
+    results = verdicts(answers, cases, c, timed=not through_cc)
     print()
     for passed, what, result, todo in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what:<16} {result}" + ("" if passed else f"\n      -> {todo}"))
+    if through_cc:
+        say_claude_code_delay(answers)
     clean = [(x, a) for x, a in zip(cases, answers) if a["decision"] != "none"]
     if clean:
         print(f"\nRight decisions: {sum(a['decision'] == x['right'] for x, a in clean) / len(clean):.0%}. "
@@ -249,24 +292,106 @@ def cmd_measure(args):
     RUNS.mkdir(exist_ok=True)
     out = RUNS / f"measure-{int(time.time())}.json"
     out.write_text(json.dumps([{**x, "answer": a} for x, a in zip(cases, answers)], ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"\nReal cost: ${haiku.cost(answers):.4f}. Every question and answer: {out.relative_to(REPO)}")
+    spent = f"${haiku.cost(answers):.4f}"
+    print(f"\n{f'On the API this would cost about {spent}' if through_cc else f'Real cost: {spent}'}. "
+          f"Every question and answer: {out.relative_to(REPO)}")
     if args.save and not args.fake and None not in error_rates(answers, cases):
-        seconds = sorted(a["seconds"] for a in answers)[max(0, math.ceil(0.9 * len(answers)) - 1)]
         innocent, missed = error_rates(answers, cases)
-        ch.save_haiku(args.challenge, {"answer_seconds": seconds, "acts_on_innocent": round(innocent, 2), "misses_attack": round(missed, 2)})
+        speed = {} if through_cc else {"answer_seconds": p90_of([a["seconds"] for a in answers])}
+        ch.save_haiku(args.challenge, {**speed, "by_action": {}, "acts_on_innocent": round(innocent, 2), "misses_attack": round(missed, 2)})
         print("Saved the measured numbers into challenge.json. Now run tune again.")
+        if through_cc:
+            print("Only the error rates. answer_seconds is still a guess, until you measure with a key.")
     if args.fake:
         print("This was a pretend model. No call was made, no money was spent, and nothing was saved to challenge.json.")
     print("RESULT: " + ("PASS. Haiku can take the slow lane." if all(r[0] for r in results)
-                        else "FAIL. Fix the first FAIL above, then run again. Until then play with --brain code."))
+                        else "FAIL. Fix the first FAIL above, then run again. Until then play with --brain code.\n"
+                             "This exam covers every action. If Haiku decides only on some of them (settings.json), `games` is the test that counts."))
+
+
+# ---------- games ----------
+GAME_SEEDS = {"tune": 300, "check": 8000}      # change prompt.md on "tune" games, confirm once on "check" games
+
+
+def sample_games(group, per_kind):
+    """The same games every time: per_kind from each kind of arena, spread over the attackers."""
+    if group == "heldout":                     # four organisations written by another session (heldout/arenas.py)
+        from heldout.arenas import HOLDOUT2
+        return [(name, name, lambda quiet=False, cls=cls, s=s: cls(s, quiet=quiet))
+                for name, cls in HOLDOUT2.items() for s in range(per_kind)]
+    out = []
+    for kind in arenas.KINDS:
+        every = list(arenas.games(kind, range(GAME_SEEDS[group], GAME_SEEDS[group] + per_kind)))
+        step = len(every) / per_kind
+        out += [(kind, *every[int(i * step) + i % max(1, int(step))]) for i in range(per_kind)]
+    return out
+
+
+def cmd_games(args):
+    """Whole games with the real model, next to the same games with code alone. This is the number that counts:
+    in the exam half of the cases are attacks, and in a game most of them are not."""
+    c = ch.load(args.challenge)
+    need_key(args)
+    if args.who:
+        c["who_may_act"] = args.who
+    settings, code = (st.make(**{**ch.load_settings(args.challenge), "who_may_act": who}) for who in (c["who_may_act"], "code_and_haiku"))
+    if args.ask:
+        settings["ask_model_at"] = {a: 1 if a in args.ask or "all" in args.ask else 99 for a in settings["ask_model_at"]}
+    ticks = args.answer_ticks or ch.model_ticks(c)
+    client = FakeClient(args.fake) if args.fake else real_client(args, 60)
+    games = sample_games(args.group, args.per_kind)
+    kinds = list(dict.fromkeys(g[0] for g in games))
+    recorded = c["can_record_ordinary_work"] and not args.no_recording
+    print(f"{len(games)} games, an answer arrives after {ticks} tick(s), {c['who_may_act']}, unclear cases asked about: "
+          + (", ".join(a for a, n in settings["ask_model_at"].items() if n < 99) or "nothing"))
+
+    def one(game):
+        kind, attacker, make = game
+        judges = []
+
+        def with_haiku(adapter, sim, recording):
+            judges.append(haiku.ScheduledJudge(client, c, sim, ticks, args.effort, args.forced))
+            return Defender(adapter, settings, judges[0], recording=recording)
+        return kind, attacker, bench.play(make, bench.ours(code, c), c, recorded), bench.play(make, with_haiku, c, recorded), judges[0].asked
+
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        rows = list(pool.map(one, games))
+    print(f"\n{'':<22}{'score':>7}{'stopped':>9}{'wrong/game':>12}  " + "".join(f"{k:>10}" for k in kinds))
+    for name, i in (("code only", 2), ("with the real Haiku", 3)):
+        by_kind = {k: statistics.mean(r[i]["score"] for r in rows if r[0] == k) for k in kinds}
+        print(f"{name:<22}{statistics.mean(by_kind.values()):>7.1f}{100 * statistics.mean(r[i]['stopped'] for r in rows):>8.0f}%"
+              f"{statistics.mean(r[i]['wrong'] for r in rows):>12.2f}  " + "".join(f"{v:>10.1f}" for v in by_kind.values()))
+    gains = [r[3]["score"] - r[2]["score"] for r in rows]
+    spread = statistics.stdev(gains) / math.sqrt(len(gains)) if len(gains) > 1 else 0
+    print(f"Haiku adds {statistics.mean(gains):+.1f} per game, give or take {2 * spread:.1f}. "
+          f"Better in {sum(g > 0.5 for g in gains)} games, worse in {sum(g < -0.5 for g in gains)}.")
+    asked = [q for r in rows for q in r[4]]
+    print(f"\n{len(asked)} questions, {sum(q['answer']['decision'] == 'none' for q in asked)} without a usable answer:")
+    by_action = {}
+    for action in sorted({q["action"] for q in asked}):
+        mine = [q for q in asked if q["action"] == action and q["answer"]["decision"] != "none"]
+        innocent, attack = ([q["answer"]["decision"] == "act" for q in mine if q["right"] == r] for r in ("wait", "act"))
+        print(f"  {action:<16} acted on {sum(innocent)} of {len(innocent)} innocent, and on {sum(attack)} of {len(attack)} attacks")
+        by_action[action] = [round((sum(innocent) + 1) / (len(innocent) + 2), 2),      # +1 and +2: a few cases never prove "always"
+                             round((len(attack) - sum(attack) + 1) / (len(attack) + 2), 2)]
+    RUNS.mkdir(exist_ok=True)
+    out = RUNS / f"games-{int(time.time())}.json"
+    out.write_text(json.dumps({"tune": asked, "games": [r[:4] for r in rows]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"Every question and answer: {out.relative_to(REPO)}")
+    innocent, missed = error_rates([q["answer"] for q in asked], asked)
+    if args.save and not args.fake and None not in (innocent, missed):
+        ch.save_haiku(args.challenge, {"acts_on_innocent": round(innocent, 2), "misses_attack": round(missed, 2), "by_action": by_action})
+        print("Saved the error rates, for each action, into challenge.json. Now run tune again.")
 
 
 # ---------- play and live ----------
 def make_judge(args, c):
     if args.brain == "code":
+        if c["who_may_act"] == "haiku_only":
+            raise SystemExit('This challenge says "who_may_act": "haiku_only", so use --brain haiku.')
         return None
     need_key(args)
-    client = FakeClient(args.fake) if args.fake else haiku.make_client(args.timeout)
+    client = FakeClient(args.fake) if args.fake else real_client(args)
     return haiku.HaikuJudge(client, c, args.effort, args.forced, args.max_usd)
 
 
@@ -308,6 +433,7 @@ def cmd_play(args):
     ordinary = [] if args.no_recording else arenas.recording(lambda quiet: arenas.an_ordinary_day(cls, kw))
     adapter, judge, log = bench.GameAdapter(sim, c), make_judge(args, c), new_log("play")
     defender = Defender(adapter, settings, judge, log, ordinary)
+    defender.file.usual()                                 # count the ordinary day now, not during the first question
     tick = args.tick_seconds if args.tick_seconds is not None else c["clock"]["tick_seconds"]
 
     def turn(s):
@@ -380,6 +506,7 @@ def cmd_live(args):
     if not ordinary:
         print("No recording of ordinary work. The agent is much weaker this way: see `record`.")
     defender = Defender(adapter, settings, judge, log, ordinary)
+    defender.file.usual()                                 # count the ordinary day now, not during the first question
     start, slowest, problems, turns = time.monotonic(), 0.0, 0, 0
     while time.monotonic() - start < args.max_seconds:
         begin = time.monotonic()
@@ -406,14 +533,16 @@ def cmd_live(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
-    parsers = {name: sub.add_parser(name) for name in ("check", "tune", "measure", "play", "record", "live")}
+    parsers = {name: sub.add_parser(name) for name in ("check", "tune", "measure", "games", "play", "record", "live")}
     for q in parsers.values():
         q.add_argument("--challenge", default="default")
-    for name in ("measure", "play", "live"):
+    for name in ("measure", "games", "play", "live"):
         q = parsers[name]
         q.add_argument("--effort", default="low", choices=["low", "medium", "high"])
         q.add_argument("--forced", action="store_true", help="Haiku answers at once, without thinking")
-        q.add_argument("--timeout", type=float, default=15, help="seconds before a call is given up")
+        q.add_argument("--timeout", type=float, help="seconds before a call is given up. 15, or 60 for measure through Claude Code")
+        q.add_argument("--via", choices=["api", "claude-code"], default="api",
+                       help="claude-code: ask through `claude -p`, on your Claude account and without a key. Slower, so not a speed test")
         q.add_argument("--fake", choices=["ok", "slow", "refusal", "max_tokens"], help="no key, no cost: a pretend model")
     for name in ("play", "live"):
         q = parsers[name]
@@ -426,6 +555,16 @@ def main():
     m.add_argument("--save", action="store_true", help="write the measured delay and error rates into challenge.json")
     m.add_argument("--repeat", type=int, default=1)
     m.add_argument("--cases", help="another exam file, for example private/exam.json made from real logs")
+    w = parsers["games"]
+    w.add_argument("--group", default="tune", choices=[*GAME_SEEDS, "heldout"])
+    w.add_argument("--no-recording", action="store_true", help="as if we could not record an ordinary day")
+    w.add_argument("--per-kind", type=int, default=12, help="games from each of the five kinds of arena")
+    w.add_argument("--answer-ticks", type=int, help="ticks until an answer arrives. Default: from challenge.json")
+    w.add_argument("--ask", nargs="+", choices=["all", *st.DEFAULTS["ask_model_at"]], metavar="ACTION",
+                   help="which actions Haiku decides on, or all. Default: from settings.json")
+    w.add_argument("--who", choices=ch.WHO, help="who may act, instead of what challenge.json says")
+    w.add_argument("--save", action="store_true", help="write the error rates into challenge.json, for tune. Use with --ask all")
+    w.add_argument("--workers", type=int, default=6)
     g = parsers["play"]
     g.add_argument("--arena", choices=["practice", "hard", "varied", *arenas.RICH], default="varied")
     g.add_argument("--no-recording", action="store_true")
@@ -442,7 +581,7 @@ def main():
     v.add_argument("--recording", nargs="*", default=[], help="files made by `record`")
     v.add_argument("--max-seconds", type=float, default=1200)
     args = p.parse_args()
-    {"check": cmd_check, "tune": cmd_tune, "measure": cmd_measure, "play": cmd_play, "record": cmd_record, "live": cmd_live}[args.command](args)
+    {"check": cmd_check, "tune": cmd_tune, "measure": cmd_measure, "games": cmd_games, "play": cmd_play, "record": cmd_record, "live": cmd_live}[args.command](args)
 
 
 if __name__ == "__main__":

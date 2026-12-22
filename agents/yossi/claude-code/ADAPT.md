@@ -59,6 +59,7 @@ Create agents/yossi/claude-code/challenges/real/challenge.json with the facts of
 - log_kinds: only the kinds their logs really have. delay_ticks: how long an action takes to land.
 - network.office_networks: their internal address ranges. never_touch: machines that must stay up,
   such as the log server.
+- who_may_act: "code_and_haiku", unless they say that every action must be Haiku's decision (see DAY-OF.md).
 - clock.tick_seconds: one step of their clock, or 1 if it is continuous.
 The repository is public: put no key, address of their system or copied text in this file. Use short words of your own.
 Then run: python3 agents/yossi/claude-code/pipeline.py check --challenge real
@@ -141,7 +142,19 @@ python3 agents/yossi/claude-code/pipeline.py measure --challenge real --save
 
 <div dir="rtl">
 
-20 קריאות, בערך סנט אחד. כל שורה היא PASS או FAIL עם מה לעשות. `--save` כותב את המהירות והטעויות שנמדדו לקובץ האתגר, והשלב הבא משתמש בהן.
+20 קריאות, בערך סנט אחד. כל שורה היא PASS או FAIL עם מה לעשות. `--save` כותב את המהירות והטעויות שנמדדו לקובץ האתגר. **מה שחשוב כאן הוא המהירות:** אצלנו המבחן יוצא FAIL גם כש־Haiku עוזר, כי הוא כולל פעולות שלא נותנים לו.
+
+ואז, על איזו פעולה כדאי לשאול אותו? זה רץ על הסימולציות שלנו, אז אפשר דרך חשבון Claude ובלי לגעת בתקציב. בערך דקה וחצי:
+
+</div>
+
+```
+python3 agents/yossi/claude-code/pipeline.py games --challenge real --via claude-code --ask all --save
+```
+
+<div dir="rtl">
+
+הסדר חשוב: `measure --save`, אחריו `games --save`, ורק אז `tune`. כל שמירה מחליפה את הטעויות של הקודמת.
 
 **למה "פעל נגד תמים" חשוב יותר מ"פספס תקיפה"?** כי כמעט כל המקרים הלא ברורים הם של אנשים תמימים. מודל שטועה ב־10% מהם פוגע שוב ושוב, גם ביום שבו אין שום תוקף. תקיפה שפוספסה, לעומת זאת, חוזרת לשולחן עם הסימן הבא.
 
@@ -195,7 +208,7 @@ Then propose ONE change, the smallest that would have helped, and how we will kn
 - **לא חושפים את הגרסה הטובה ביותר (הסקה).** אם התוקף זוכר סבבים, כל אימון מלמד אותו לנצח אתכם. מתאמנים עם גרסאות שונות, ואת הסופית מריצים מעט.
 - **בין שני סבבי ההערכה:** משנים רק מה שהסבב הראשון הראה. אם הציון היה טוב, לא משנים.
 - **תקציב:** כמעט כל הכסף הולך על התוקף. `check` מדפיס כמה סבבים נשארו בערך. משאירים לפחות 20% לסבבי ההערכה.
-- **מתי לוותר על Haiku:** אם אחרי שני ניסיונות הוא עדיין FAIL. אבל אם הכללים דורשים שהוא יחליט, מעבירים את `every_action_must_go_through_haiku` ל־`true`. אז הוא מחליט ראשון, והקוד פועל רק אם לא הגיעה תשובה בזמן.
+- **מתי לוותר על Haiku:** אם `games` מראה שהוא מוריד נקודות, או שסבבים אמיתיים מראים את זה. אבל אם הכללים דורשים שהוא יחליט, משנים את `who_may_act` ב־`challenge.json`, כמו שכתוב ב־[DAY-OF.md](DAY-OF.md).
 
 ## אם תגיעו לחמש הראשונות
 

@@ -24,8 +24,8 @@
   "log_kinds": ["auth", "conn", "proc", "transfer", "group_change"],
   "can_record_ordinary_work": true,
   "clock": {"tick_seconds": 2.0},
-  "haiku": {"answer_seconds": 4.0, "acts_on_innocent": 0.2, "misses_attack": 0.2},
+  "haiku": {"answer_seconds": 4.0, "acts_on_innocent": 0.16, "misses_attack": 0.5, "by_action": {"block_ip": [0.19, 0.11], "disable_account": [0.07, 0.74], "isolate_host": [0.27, 0.7], "kill_process": [0.78, 0.89]}},
   "attackers": {"standard": 1, "slow": 1, "fast": 1, "adaptive": 1, "patient": 1},
-  "every_action_must_go_through_haiku": false,
+  "who_may_act": "code_and_haiku",
   "budget": {"usd_total": 100, "usd_per_attacker_game": 1.5, "usd_per_haiku_call": 0.0006}
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 import settings as st
 
 FOLDER = Path(__file__).resolve().parent / "challenges"
+WHO = ("code_and_haiku", "haiku_first", "haiku_only")      # who may act, explained in settings.py
 STAGES = 5          # recon, first entry, administrator rights, spreading, data out
 
 
@@ -31,6 +32,8 @@ def check(c):
 
     def compare(mine, ref, where):
         for key in ref:
+            if key == "by_action":            # optional: written by `games --save`
+                continue
             if key not in mine:
                 out.append(f"missing {where}{key}")
             elif isinstance(ref[key], dict):
@@ -50,6 +53,8 @@ def check(c):
         out.append(f"log_kinds may hold only {base['log_kinds']}")
     if not out and not sum(c["attackers"].values()):
         out.append("attackers: at least one weight must be above zero")
+    if not out and c["who_may_act"] not in WHO:
+        out.append(f"who_may_act should be one of {', '.join(WHO)}")
     if not out and not any(a["allowed"] for a in c["actions"].values()):
         out.append("no action is allowed")
     return out
@@ -57,7 +62,7 @@ def check(c):
 
 def settings_for(c, changes=None):
     """The agent's settings under this challenge: defaults, then the challenge's facts, then the given changes."""
-    return st.make(**{**c["network"], "clear_cases_to_model": c["every_action_must_go_through_haiku"], **(changes or {})})
+    return st.make(**{**c["network"], "who_may_act": c["who_may_act"], **(changes or {})})
 
 
 def load_settings(name):
@@ -70,7 +75,8 @@ def save_haiku(name, measured):
     """Replace only the "haiku" line, so the rest of the file stays as it was written."""
     path = FOLDER / name / "challenge.json"
     text = path.read_text(encoding="utf-8")
-    path.write_text(re.sub(r'"haiku":\s*\{[^}]*\}', '"haiku": ' + json.dumps(measured), text), encoding="utf-8")
+    whole = {**json.loads(text)["haiku"], **measured}         # what was not measured stays as it was
+    path.write_text(re.sub(r'"haiku":\s*\{(?:[^{}]|\{[^{}]*\})*\}', '"haiku": ' + json.dumps(whole), text), encoding="utf-8")
     load(name)
 
 
