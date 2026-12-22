@@ -7,8 +7,8 @@
 ## היום, לפני האירוע
 
 - [ ] `git checkout main && git pull`, ואז `pip install -r requirements.txt`.
-- [ ] למדוד את Haiku עם המפתח: `python3 agents/yossi/claude-code/pipeline.py measure --save`. בערך סנט, לפי המחירון.
-- [ ] אם יצא PASS: `python3 agents/yossi/claude-code/pipeline.py tune`, בחינם.
+- [x] למדוד את Haiku האמיתי, דרך חשבון Claude, ולהריץ `tune`. נעשה ב־22.12, ולכן ברירת המחדל היא ש־Haiku מחליט רק על חסימת כתובות.
+- [ ] לבדוק ש־`claude -p` עובד גם מהלפטופ: `python3 agents/yossi/claude-code/pipeline.py measure --via claude-code --calls 3`.
 - [ ] חזרה אחת על המארגן המומצא, לפי סוף [ADAPT.md](ADAPT.md).
 
 ## השאלה הראשונה למארגנים
@@ -35,12 +35,15 @@
 | 2 צעדים | 84 | 70 | 70 |
 | 4 צעדים | 80 | 59 | 57 |
 
+**ועם Haiku האמיתי (22.12), על 60 משחקים אחרים ותשובה אחרי 2 צעדים:** `code_and_haiku` ‏85, `haiku_first` ‏71, `haiku_only` ‏72. אם התשובה מגיעה אחרי צעד אחד, `haiku_only` עולה ל־79.
+
 ככל ש־Haiku מקבל יותר החלטות, המהירות שלו חשובה יותר. לכן במצבים האחרים מנסים גם `measure --forced`: הוא עונה בלי לחשוב קודם, כנראה מהר יותר ואולי פחות טוב.
 
 ## השעתיים הראשונות
 
 - [ ] השאלה למעלה, ואחריה: איך מחושב הציון, מה המחיר של פגיעה בתמים, ואפשר לראות את הרשת בלי תוקף?
 - [ ] לבדוק שה־API של Anthropic נגיש מה־WiFi של הסימולציה, לפני שכותבים קוד: `measure --calls 3`.
+- [ ] **המהירות של Haiku עם המפתח שלהם:** `measure --challenge real --save`, ואז עם `--forced`. זה המספר היחיד על Haiku שעוד אין לנו. שורת ה־FAIL על "misses attacks" צפויה.
 - [ ] `challenge.json`, ואז adapter, ואז `smoke_test` שאומר OK.
 - [ ] **להקליט יום רגיל.** בלי זה הציון ירד אצלנו מ־44 ל־10.
 - [ ] סבב ראשון בקוד בלבד, ואז סבב עם Haiku. ב־`haiku_only` מתחילים ישר עם Haiku.

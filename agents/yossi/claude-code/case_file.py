@@ -8,7 +8,7 @@ import ipaddress
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from habits import Habits
+from habits import Habits, facts
 
 
 # The fields each kind of event must have. The adapter translates the arena's own names to these.
@@ -18,6 +18,12 @@ FIELDS = {
     "proc": ("host", "user", "name"),
     "transfer": ("host", "dst_ip", "bytes"),
     "group_change": ("user", "group", "host"),
+}
+# How the facts in habits.py are told to Haiku.
+IN_WORDS = {
+    "account": "this account", "login_from": "this account from this address", "login_to": "this account on this machine",
+    "works_at": "this account working from that machine", "path": "a connection between these two machines",
+    "program": "this program", "upload_to": "sending data to this address", "admin": "an administrator change for this account",
 }
 MOVED = "moved_from_spreading_host"
 
@@ -45,6 +51,7 @@ class CaseFile:
         self.unreadable = 0
         self.known = defaultdict(set)          # account -> addresses it logged in from earlier, told to Haiku
         recording = [e for e in recording if self._readable(e)]
+        self.recording, self._usual = recording, None
         for e in recording:
             if e["kind"] == "auth" and e["success"]:
                 self.known[e["user"]].add(e["src_ip"])
@@ -199,10 +206,40 @@ class CaseFile:
                 sign("isolate_host", from_host, "suspicious_account", f"used by {user}, whose account looks stolen")
         return found
 
+    def usual(self):
+        """How often each sign shows up on an ordinary day: ({(action, sign): number of targets}, ticks).
+        Learns from the first half of the recording and counts in the second. None without a recording."""
+        if self._usual is None and self.recording:
+            ticks = [e["tick"] for e in self.recording]
+            middle = (min(ticks) + max(ticks)) // 2
+            trial = CaseFile(self.s, [e for e in self.recording if e["tick"] <= middle])
+            by_tick, targets = defaultdict(list), defaultdict(set)
+            for e in self.recording:
+                if e["tick"] > middle:
+                    by_tick[e["tick"]].append(e)
+            for tick in sorted(by_tick):
+                trial.add(by_tick[tick], tick)
+                for case in trial.cases().values():
+                    for name in case.signs:
+                        targets[(case.action, name)].add(case.target)
+            self._usual = {k: len(v) for k, v in targets.items()}, max(ticks) - middle
+        return self._usual
+
     def about(self, case, limit=12):
-        """The latest events that mention the target, for Haiku to read."""
+        """The latest events that mention the target, for Haiku to read. With a recording, each one also says
+        what in it is usual here and what never happened before: Haiku can't know that, and guesses badly."""
         names = {case.target, f"host:{case.target}"}
         if case.action == "kill_process":      # a program alone says little: show what its user did too
             names |= {e["user"] for e, _ in self.history if e.get("name") == case.target}
         fields = ("user", "host", "src_ip", "dst_ip", "dst_host", "name")
-        return [e for e, _ in self.history if any(e.get(f) in names for f in fields)][-limit:]
+        mine = [(e, new) for e, new in self.history if any(e.get(f) in names for f in fields)][-limit:]
+        if not self.recording:
+            return [e for e, _ in mine]
+        return [{**e, **self._compared(e, new)} for e, new in mine]
+
+    def _compared(self, e, new):
+        if e["kind"] == "auth" and not e["success"]:
+            return {}                          # a failed login is never "usual", even from a known account
+        names = {f[0] for f in facts(e, self.is_outside)} - {"account"} | new
+        return {label: ", ".join(IN_WORDS[n] for n in sorted(group))
+                for label, group in (("never_before", names & new), ("usual_here", names - new)) if group}

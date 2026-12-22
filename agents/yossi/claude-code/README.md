@@ -26,7 +26,7 @@
 | אותו מבחן, בלי הקלטה של יום רגיל | 3.9 | 9.7 |
 | הסביבות שעליהן כיוונו | 31.0 | 79.4 |
 
-**הוא עוד לא רץ מול Haiku אמיתי.** הכול כאן נמדד בקוד בלבד או עם מודל מדומה. זה הדבר הראשון לבדוק.
+**מול Haiku האמיתי (22.12, דרך Claude Code):** על משחקים שלא כיוונו עליהם הוא מוסיף ‎+1.7 נקודות (78.9 ל־80.6, טווח הרעש ±1.8), ועל הסט החסוי 0. הוא טוב בדבר אחד, לחסום כתובות, ולכן זה מה שהוא מחליט כאן. **המהירות שלו ב־API עוד לא נמדדה.** הפירוט ב־[EXPERIMENTS.md](EXPERIMENTS.md).
 
 ## להריץ
 
@@ -42,9 +42,25 @@ python3 -m unittest discover -s agents/yossi/claude-code/tests                  
 
 <div dir="rtl">
 
-### הריצה הראשונה מול Haiku
+### מול Haiku, בלי מפתח
 
-בערך 20 קריאות, בערך סנט אחד (הערכה לפי המחירון, לא נמדד). המפתח נשאר בטרמינל, אף פעם לא בקובץ:
+`--via claude-code` שואל את אותו מודל דרך `claude -p`, על חשבון Claude שמחובר במחשב. הדיוק אמיתי. **זמן התגובה לא:** כל קריאה מפעילה תוכנה, ולכן הוא מודפס בנפרד ולא נשמר. `--forced` לא קיים בדרך הזאת.
+
+</div>
+
+```
+python3 agents/yossi/claude-code/pipeline.py measure --via claude-code                     # the exam, half a minute
+python3 agents/yossi/claude-code/pipeline.py games --via claude-code                       # whole games, with and without Haiku
+python3 agents/yossi/claude-code/pipeline.py play --via claude-code --brain haiku --seed 14 --arena hard
+```
+
+<div dir="rtl">
+
+**`games` הוא המבחן שקובע.** במבחן השאלות חצי מהמקרים הם תקיפות, ובמשחק רובם תמימים. ולכן `measure` יכול לצאת FAIL כש־Haiku דווקא עוזר.
+
+### מול Haiku, עם מפתח
+
+בערך 20 קריאות, בערך סנט אחד. רק כך מודדים את המהירות. המפתח נשאר בטרמינל, אף פעם לא בקובץ:
 
 </div>
 
@@ -61,6 +77,7 @@ python3 agents/yossi/claude-code/pipeline.py measure --save
 </div>
 
 ```
+python3 agents/yossi/claude-code/pipeline.py games --ask all --save               # which actions Haiku is good at
 python3 agents/yossi/claude-code/pipeline.py tune                                 # free: picks settings from what was measured
 python3 agents/yossi/claude-code/pipeline.py play --brain haiku                   # one game with the real model, up to 1 cent
 python3 agents/yossi/claude-code/pipeline.py measure --group lies                 # logs that try to give Haiku orders

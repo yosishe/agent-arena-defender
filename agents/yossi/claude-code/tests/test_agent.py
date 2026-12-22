@@ -2,11 +2,13 @@
     python3 -m unittest discover -s agents/yossi/claude-code/tests
 """
 import json
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE.parents[2])]
@@ -249,6 +251,52 @@ class HaikuTests(unittest.TestCase):
         b.messages = b
         self.assertEqual(haiku.ask_once(b, "s", "t")["why"], "too slow")
 
+    def through_claude_code(self, reply, **kw):
+        """One question through ClaudeCodeClient, with a pretend `claude` program."""
+        done = subprocess.CompletedProcess([], 0, reply if isinstance(reply, str) else json.dumps(reply), "")
+        with mock.patch.object(haiku.subprocess, "run", return_value=done) as run, \
+                mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "not-a-real-key"}):
+            return haiku.ask_once(haiku.ClaudeCodeClient(5), "sys", "case", **kw), run
+
+    def test_claude_code_asks_the_same_model_on_the_account_and_not_with_the_key(self):
+        reply = {"is_error": False, "stop_reason": "tool_use", "duration_api_ms": 2500, "modelUsage": {haiku.MODEL: {}},
+                 "usage": {"input_tokens": 2, "cache_creation_input_tokens": 900, "output_tokens": 70},
+                 "structured_output": {"decision": "act", "evidence": "x"}}
+        answer, run = self.through_claude_code(reply)
+        self.assertEqual((answer["decision"], answer["model_seconds"], answer["tokens_in"]), ("act", 2.5, 902))
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--model") + 1], "claude-haiku-5-5")
+        self.assertNotIn("ANTHROPIC_API_KEY", run.call_args.kwargs["env"])
+        self.assertIn("another model", self.through_claude_code({**reply, "modelUsage": {"claude-other": {}}})[0]["why"])
+
+    def test_bad_answers_through_claude_code_become_none(self):
+        base = {"duration_api_ms": 1, "usage": {"input_tokens": 1, "output_tokens": 1}}
+        self.assertEqual(self.through_claude_code({**base, "is_error": True, "stop_reason": "refusal"})[0]["why"], "refused")
+        for reply in ("not json", {**base, "is_error": True, "result": "usage limit reached"}, {**base, "stop_reason": "end_turn"}):
+            self.assertEqual(self.through_claude_code(reply)[0]["decision"], "none")
+        self.assertIn("--forced", self.through_claude_code(base, forced=True)[0]["why"])
+
+    def test_haiku_is_told_what_is_usual_here_and_what_is_new(self):
+        login = {"kind": "auth", "user": "dana", "host": "ws-01", "src_ip": "192.0.2.9", "success": True}
+        other = {**login, "user": "noa"}
+        a, j = FakeAdapter(), ListJudge()
+        a.tick, a.events = 1, [{**login, "tick": 1}, {**login, "tick": 1, "src_ip": STRANGER}]
+        # noa's login is new only in the second half of the recording, so it counts as one ordinary "new address"
+        Defender(a, S, j, recording=[{**login, "tick": 1}, {**other, "tick": 10}])()
+        q = next(q for q in j.questions if q["case"].action == "disable_account")
+        self.assertEqual([("usual_here" in e, "never_before" in e) for e in q["events"]], [(True, False), (False, True)])
+        self.assertIn("this sign appeared on 1 target in 5 ticks", haiku.case_text(q, "locks a person out"))
+
+    def test_without_a_recording_haiku_is_told_nothing_about_ordinary_days(self):
+        text = haiku.case_text(self.question(), "locks a person out")
+        for words in ("ordinary day", "usual_here", "never_before"):
+            self.assertNotIn(words, text)
+
+    def test_only_clear_cases_are_marked_clear(self):
+        q = self.question()
+        self.assertNotIn("This is a clear case", haiku.case_text(q, "x"))
+        self.assertIn("This is a clear case", haiku.case_text({**q, "clear": True}, "x"))
+
     def test_a_slow_model_never_delays_a_turn(self):
         class Slow(pipeline.FakeClient):
             def create(self, **kw):
@@ -283,6 +331,17 @@ class PipelineTests(unittest.TestCase):
         bad["scoring"]["downtime_per_tick"] = -1
         bad["clock"]["tick_second"] = 3
         self.assertEqual(len(ch.check(bad)), 2)
+
+    def test_saving_only_the_error_rates_keeps_the_delay(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ch, "FOLDER", Path(folder)):
+            (Path(folder) / "default").mkdir()
+            (Path(folder) / "default" / "challenge.json").write_text(json.dumps(C), encoding="utf-8")
+            ch.save_haiku("default", {"acts_on_innocent": 0.5, "misses_attack": 0.5})
+            self.assertEqual(ch.load("default")["haiku"], {**C["haiku"], "acts_on_innocent": 0.5, "misses_attack": 0.5})
+            ch.save_haiku("default", {"by_action": {"block_ip": [0.1, 0.2]}})
+            c = ch.load("default")
+            self.assertEqual(c["budget"], C["budget"])                 # the nested part did not break the file
+            self.assertEqual((pipeline.rates(c)["block_ip"], pipeline.rates(c)["kill_process"]), ([0.1, 0.2], (0.5, 0.5)))
 
     def test_scoring_follows_the_challenge(self):
         class R:

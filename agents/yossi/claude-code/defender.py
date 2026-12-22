@@ -63,7 +63,8 @@ class Defender:
                 self._act(case, now, "haiku", cases)
         for c in unclear:
             if self._open(c) and self.asked.get(c.key, (0, 0))[0] < c.points:   # ask again only on new evidence
-                question = {"case": c, "now": now, "events": self.file.about(c),
+                question = {"case": c, "now": now, "events": self.file.about(c), "usual": self.file.usual,
+                            "clear": c.points >= self.s["act_at"][c.action],     # only when Haiku decides those too
                             "known_addresses": sorted(map(str, self.file.known.get(c.target, ())))[:8],
                             "elsewhere": [o for o in ranked if o.key != c.key][:6],
                             "done": [f"{a} {t}" for a, t in self.done][-6:]}

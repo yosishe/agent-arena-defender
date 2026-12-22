@@ -32,6 +32,8 @@ def check(c):
 
     def compare(mine, ref, where):
         for key in ref:
+            if key == "by_action":            # optional: written by `games --save`
+                continue
             if key not in mine:
                 out.append(f"missing {where}{key}")
             elif isinstance(ref[key], dict):
@@ -73,7 +75,8 @@ def save_haiku(name, measured):
     """Replace only the "haiku" line, so the rest of the file stays as it was written."""
     path = FOLDER / name / "challenge.json"
     text = path.read_text(encoding="utf-8")
-    path.write_text(re.sub(r'"haiku":\s*\{[^}]*\}', '"haiku": ' + json.dumps(measured), text), encoding="utf-8")
+    whole = {**json.loads(text)["haiku"], **measured}         # what was not measured stays as it was
+    path.write_text(re.sub(r'"haiku":\s*\{(?:[^{}]|\{[^{}]*\})*\}', '"haiku": ' + json.dumps(whole), text), encoding="utf-8")
     load(name)
 
 

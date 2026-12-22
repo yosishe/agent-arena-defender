@@ -4,7 +4,10 @@ Every answer that is not a clean decision (refused, cut off, late, an error) com
 "none", and the defender carries on as if no model existed.
 """
 import json
+import os
 import random
+import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -37,7 +40,15 @@ def case_text(q, what_it_does):
     case = q["case"]
     lines = [f"Time now: tick {q['now']}.",
              f"Proposed action: {case.action} on {clean(case.target)}. It {what_it_does}.",
-             "", "What the code noticed:", *(f"- {clean(s)}" for s in case.signs.values())]
+             "", "What the code noticed:"]
+    counts, ticks = q["usual"]() or (None, 0)
+    for name, text in case.signs.items():
+        lines.append(f"- {clean(text)}")
+        if counts is not None:
+            n = counts.get((case.action, name), 0)
+            lines.append(f"  On an ordinary day without an attacker, this sign appeared on {n or 'no'} target{'s' * (n != 1)} in {ticks} ticks.")
+    if q.get("clear"):
+        lines += ["", CLEAR.format(n=case.points)]
     if q["known_addresses"]:
         lines += ["", "Addresses this account logged in from earlier: " + clean(", ".join(q["known_addresses"]))]
     lines += ["", "Other unclear signs in the network right now:"]
@@ -49,8 +60,10 @@ def case_text(q, what_it_does):
 
 
 EVERYTHING = """
-In this event you decide every action, the clear cases included. A case with two or more different signs is usually a real attack, and nobody acts on it if you wait. There, choose "act" unless ordinary work clearly explains all the signs together.
+In this event you decide every action, so clear cases come to you too. They are marked as clear. Judge all the others as described above.
 """
+CLEAR = ("This is a clear case: it has {n} different signs. That is usually a real attack, and nobody acts on it if you wait. "
+         "Choose \"act\" unless ordinary work clearly explains all the signs together.")
 
 
 def system_prompt(challenge):
@@ -74,6 +87,8 @@ def ask_once(client, system, text, effort="low", forced=False):
             messages=[{"role": "user", "content": text}],
         )
         out.update(tokens_in=r.usage.input_tokens, tokens_out=r.usage.output_tokens)
+        if hasattr(r, "model_seconds"):           # through Claude Code: the call itself, without starting the program
+            out["model_seconds"] = r.model_seconds
         answers = [b.input for b in r.content if b.type == "tool_use" and b.name == "decide"]
         if r.stop_reason != "tool_use":
             out["why"] = {"refusal": "refused", "max_tokens": "cut off"}.get(r.stop_reason, "no decision")
@@ -90,6 +105,49 @@ def ask_once(client, system, text, effort="low", forced=False):
 def make_client(timeout_s):
     import anthropic                              # needed only for the real model. Reads ANTHROPIC_API_KEY
     return anthropic.Anthropic(timeout=timeout_s, max_retries=0)
+
+
+class _Box:
+    def __init__(self, **k):
+        self.__dict__.update(k)
+
+
+class ClaudeCodeClient:
+    """Asks the same model through `claude -p`, signed in to a Claude account, so no API key is needed.
+    Same prompt, same model, same answer format. What differs from the API:
+    - every call starts a program, so "seconds" is not Haiku's speed in the event
+    - the answer comes back through Claude Code's own output tool, and it can't be forced (no --forced)
+    It has no tools, reads no CLAUDE.md, and runs in an empty folder."""
+
+    def __init__(self, timeout_s):
+        self.timeout_s, self.messages = timeout_s, self
+        self.folder = tempfile.mkdtemp(prefix="haiku-")
+        # an API key in the terminal would win over the account, and the calls would be billed to it
+        self.env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+
+    def create(self, *, model, system, messages, tools, output_config, tool_choice, max_tokens):
+        if tool_choice["type"] != "auto":
+            raise ValueError("--forced does not exist through Claude Code, only through the API")
+        run = subprocess.run(
+            ["claude", "-p", "--model", model, "--effort", output_config["effort"], "--system-prompt", system,
+             "--json-schema", json.dumps(tools[0]["input_schema"]), "--output-format", "json",
+             "--tools", "", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"],
+            input=messages[0]["content"], capture_output=True, text=True, encoding="utf-8",
+            cwd=self.folder, env={**self.env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_tokens)}, timeout=self.timeout_s)
+        try:
+            r = json.loads(run.stdout)
+        except ValueError:
+            raise RuntimeError(f"claude -p gave no answer: {(run.stderr or run.stdout).strip()[:150]}") from None
+        used = [m for m in r.get("modelUsage", {}) if not m.startswith(model)]
+        if used:
+            raise RuntimeError(f"answered by another model: {', '.join(used)}")
+        stop, answer, u = r.get("stop_reason"), r.get("structured_output"), r["usage"]
+        if r.get("is_error") and stop not in ("refusal", "max_tokens"):
+            raise RuntimeError(str(r.get("result") or r.get("subtype"))[:150])
+        content = [_Box(type="tool_use", name="decide", input=answer)] if answer else []
+        tokens_in = u["input_tokens"] + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+        return _Box(content=content, stop_reason="tool_use" if answer else stop, model_seconds=r["duration_api_ms"] / 1000,
+                    usage=_Box(input_tokens=tokens_in, output_tokens=u["output_tokens"]))
 
 
 def cost(answers):
@@ -137,10 +195,37 @@ class HaikuJudge:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 
+class ScheduledJudge:
+    """The real model inside a practice game. The game stands still during the call, and the answer arrives
+    a fixed number of ticks later. So a slow connection does not change the score: only the decisions do."""
+
+    def __init__(self, client, challenge, sim, ticks, effort="low", forced=False):
+        self.client, self.sim, self.ticks, self.effort, self.forced = client, sim, ticks, effort, forced
+        self.system = system_prompt(challenge)
+        self.meaning = {a: v["what_it_does"] for a, v in challenge["actions"].items()}
+        self.waiting, self.asked = [], []
+
+    def ask(self, question):
+        import arenas
+        case = question["case"]
+        text = case_text(question, self.meaning[case.action])
+        answer = ask_once(self.client, self.system, text, self.effort, self.forced)
+        self.asked.append({"action": case.action, "signs": list(case.signs), "text": text, "answer": answer,
+                           "right": "act" if arenas.is_right(self.sim, case.action, case.target) else "wait"})
+        self.waiting.append((question["now"] + self.ticks, case.key, answer))
+        return True
+
+    def collect(self, now):
+        ready = [(key, answer) for due, key, answer in self.waiting if due <= now]
+        self.waiting = [w for w in self.waiting if w[0] > now]
+        return ready
+
+
 class StandInJudge:
     """Stands in for Haiku in free tests. It knows the truth and errs at rates we choose, so it
     shows what the structure around the model is worth, and nothing about Haiku.
-    rates = (how often it acts on something innocent, how often it waits on a real attack)"""
+    rates = (how often it acts on something innocent, how often it waits on a real attack),
+    or a dict with such a pair for each action."""
 
     def __init__(self, sim, rates, ticks):
         self.sim, self.rates, self.ticks = sim, rates, ticks
@@ -151,7 +236,8 @@ class StandInJudge:
         import arenas
         case = question["case"]
         right = arenas.is_right(self.sim, case.action, case.target)
-        act = right != (self.rng.random() < self.rates[1 if right else 0])
+        rates = self.rates[case.action] if isinstance(self.rates, dict) else self.rates
+        act = right != (self.rng.random() < rates[1 if right else 0])
         self.waiting.append((question["now"] + self.ticks, case.key, {"decision": "act" if act else "wait"}))
         return True
 
