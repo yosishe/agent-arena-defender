@@ -6,6 +6,7 @@ Every answer that is not a clean decision (refused, cut off, late, an error) com
 import json
 import os
 import random
+import shutil
 import subprocess
 import tempfile
 import time
@@ -121,6 +122,11 @@ class ClaudeCodeClient:
 
     def __init__(self, timeout_s):
         self.timeout_s, self.messages = timeout_s, self
+        # On Windows npm installs claude.cmd, which Python can't start by name. The real program is next to it.
+        self.program = shutil.which("claude") or "claude"
+        exe = Path(self.program).parent / "node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+        if exe.exists():
+            self.program = str(exe)
         self.folder = tempfile.mkdtemp(prefix="haiku-")
         # an API key in the terminal would win over the account, and the calls would be billed to it
         self.env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
@@ -129,7 +135,7 @@ class ClaudeCodeClient:
         if tool_choice["type"] != "auto":
             raise ValueError("--forced does not exist through Claude Code, only through the API")
         run = subprocess.run(
-            ["claude", "-p", "--model", model, "--effort", output_config["effort"], "--system-prompt", system,
+            [self.program, "-p", "--model", model, "--effort", output_config["effort"], "--system-prompt", system,
              "--json-schema", json.dumps(tools[0]["input_schema"]), "--output-format", "json",
              "--tools", "", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"],
             input=messages[0]["content"], capture_output=True, text=True, encoding="utf-8",
