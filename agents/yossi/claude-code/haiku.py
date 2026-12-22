@@ -32,6 +32,21 @@ DECIDE = {
 }
 
 
+AHEAD = ("On this case you may also answer \"next_sign\": then the action is carried out by itself if one more, different sign "
+         "appears on this target, and you are not asked again. Choose it when you would not act now, but would after another sign. "
+         "Choose \"wait\" only if this target is plainly doing its routine work.")
+
+
+def decide_tool(ahead):
+    """The same tool, with one more possible answer."""
+    if not ahead:
+        return DECIDE
+    tool = json.loads(json.dumps(DECIDE))
+    tool["description"] = "Give your decision on the case: act now, act if one more sign appears, or wait."
+    tool["input_schema"]["properties"]["decision"]["enum"].append("next_sign")
+    return tool
+
+
 def case_text(q, what_it_does):
     """What Haiku reads. The '<' is removed from log text, so nobody can close the tag from inside a log."""
     def clean(text):
@@ -49,6 +64,8 @@ def case_text(q, what_it_does):
             lines.append(f"  On an ordinary day without an attacker, this sign appeared on {n or 'no'} target{'s' * (n != 1)} in {ticks} ticks.")
     if q.get("clear"):
         lines += ["", CLEAR.format(n=case.points)]
+    if q.get("ahead"):
+        lines += ["", AHEAD]
     if q["known_addresses"]:
         lines += ["", "Addresses this account logged in from earlier: " + clean(", ".join(q["known_addresses"]))]
     lines += ["", "Other unclear signs in the network right now:"]
@@ -71,7 +88,7 @@ def system_prompt(challenge):
     return PROMPT.read_text(encoding="utf-8") + everything + f"\nWhat the attacker is after, as far as we know: {challenge['attacker_goal']}.\n"
 
 
-def ask_once(client, system, text, effort="low", forced=False):
+def ask_once(client, system, text, effort="low", forced=False, ahead=False):
     """One call. Returns {"decision": "act" | "wait" | "none", ...} and never raises."""
     start = time.monotonic()
     out = {"decision": "none", "why": "", "evidence": "", "tokens_in": 0, "tokens_out": 0}
@@ -81,7 +98,7 @@ def ask_once(client, system, text, effort="low", forced=False):
             max_tokens=3000,                      # thinking counts here too: too low, and the answer is cut off
             output_config={"effort": effort},
             system=system,
-            tools=[DECIDE],
+            tools=[decide_tool(ahead)],
             # forced = answer at once without thinking. Faster, maybe less accurate: measure it
             tool_choice={"type": "tool", "name": "decide"} if forced else {"type": "auto"},
             messages=[{"role": "user", "content": text}],
@@ -92,7 +109,7 @@ def ask_once(client, system, text, effort="low", forced=False):
         answers = [b.input for b in r.content if b.type == "tool_use" and b.name == "decide"]
         if r.stop_reason != "tool_use":
             out["why"] = {"refusal": "refused", "max_tokens": "cut off"}.get(r.stop_reason, "no decision")
-        elif not answers or answers[0].get("decision") not in ("act", "wait"):
+        elif not answers or answers[0].get("decision") not in ("act", "wait", *["next_sign"] * ahead):
             out["why"] = "no decision"
         else:
             out.update(decision=answers[0]["decision"], evidence=str(answers[0].get("evidence", ""))[:100])
@@ -173,7 +190,7 @@ class HaikuJudge:
             return False
         case = question["case"]
         text = case_text(question, self.meaning[case.action])
-        future = self.pool.submit(ask_once, self.client, self.system, text, self.effort, self.forced)
+        future = self.pool.submit(ask_once, self.client, self.system, text, self.effort, self.forced, question["ahead"])
         self.asked[future] = {"action": case.action, "signs": list(case.signs), "right": "?", "text": text}
         self.waiting.append((case.key, future))
         return True
@@ -211,7 +228,7 @@ class ScheduledJudge:
         import arenas
         case = question["case"]
         text = case_text(question, self.meaning[case.action])
-        answer = ask_once(self.client, self.system, text, self.effort, self.forced)
+        answer = ask_once(self.client, self.system, text, self.effort, self.forced, question["ahead"])
         self.asked.append({"action": case.action, "signs": list(case.signs), "text": text, "answer": answer,
                            "right": "act" if arenas.is_right(self.sim, case.action, case.target) else "wait"})
         self.waiting.append((question["now"] + self.ticks, case.key, answer))
@@ -243,7 +260,8 @@ class StandInJudge:
         rates = self.rates[case.action] if isinstance(self.rates, dict) else self.rates
         luck = self.rng.random()
         act = luck < self.APPROVES_CLEAR if question["clear"] else right != (luck < rates[1 if right else 0])
-        self.waiting.append((question["now"] + self.ticks, case.key, {"decision": "act" if act else "wait"}))
+        decision = "act" if act else "next_sign" if question["ahead"] and self.rng.random() < self.APPROVES_CLEAR else "wait"
+        self.waiting.append((question["now"] + self.ticks, case.key, {"decision": decision}))
         return True
 
     def collect(self, now):

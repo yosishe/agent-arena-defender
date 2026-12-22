@@ -335,6 +335,8 @@ def cmd_games(args):
     if args.who:
         c["who_may_act"] = args.who
     settings, code = (f(ch.load_settings(args.challenge)) for f in (lambda s: {**s, "who_may_act": c["who_may_act"]}, ch.code_alone))
+    if args.ahead:
+        settings["approve_ahead"] = True
     if args.ask:
         settings["ask_model_at"] = {a: 1 if a in args.ask or "all" in args.ask else 99 for a in settings["ask_model_at"]}
     ticks = args.answer_ticks or ch.model_ticks(c)
@@ -372,6 +374,9 @@ def cmd_games(args):
         mine = [q for q in asked if q["action"] == action and q["answer"]["decision"] != "none"]
         innocent, attack = ([q["answer"]["decision"] == "act" for q in mine if q["right"] == r] for r in ("wait", "act"))
         print(f"  {action:<16} acted on {sum(innocent)} of {len(innocent)} innocent, and on {sum(attack)} of {len(attack)} attacks")
+        later = [q["right"] for q in mine if q["answer"]["decision"] == "next_sign"]
+        if later:
+            print(f"  {'':<16} \"act if another sign appears\" on {later.count('wait')} innocent and {later.count('act')} attacks")
         by_action[action] = [round((sum(innocent) + 1) / (len(innocent) + 2), 2),      # +1 and +2: a few cases never prove "always"
                              round((len(attack) - sum(attack) + 1) / (len(attack) + 2), 2)]
     RUNS.mkdir(exist_ok=True)
@@ -565,6 +570,7 @@ def main():
     w.add_argument("--answer-ticks", type=int, help="ticks until an answer arrives. Default: from challenge.json")
     w.add_argument("--ask", nargs="+", choices=["all", *st.DEFAULTS["ask_model_at"]], metavar="ACTION",
                    help="which actions Haiku decides on, or all. Default: from settings.json")
+    w.add_argument("--ahead", action="store_true", help='Haiku may answer "act if another sign appears" (approve_ahead in settings.py)')
     w.add_argument("--who", choices=ch.WHO, help="who may act, instead of what challenge.json says")
     w.add_argument("--save", action="store_true", help="write the error rates into challenge.json, for tune. Use with --ask all")
     w.add_argument("--workers", type=int, default=6)

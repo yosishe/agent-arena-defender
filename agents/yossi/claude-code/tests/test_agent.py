@@ -202,6 +202,20 @@ class DefenderTests(unittest.TestCase):
         self.run_turn(a, j, ch.settings_for({**C, "who_may_act": "haiku_first"}), turns=6)
         self.assertIn(("disable_account", "dana"), a.sent)
 
+    def test_haiku_can_approve_ahead_and_the_next_sign_carries_it_out(self):
+        s = ch.settings_for({**C, "who_may_act": "haiku_only"}, {"approve_ahead": True})
+        a, j = FakeAdapter(), ListJudge("next_sign")
+        d = Defender(a, s, j)
+        a.tick, a.events = 1, [fail(1), fail(1), fail(1)]
+        for a.tick in (1, 2, 3):
+            d()
+        self.assertTrue(j.questions[0]["ahead"])
+        self.assertEqual(a.sent, [])                       # one sign: approved, and not carried out yet
+        j.decision = None                                  # Haiku is silent from here on
+        a.tick, a.events = 4, a.events + [{**fail(4), "success": True}, {"tick": 4, "kind": "proc", "host": "ws-01", "user": "dana", "name": "nc"}]
+        d()
+        self.assertIn(("disable_account", "dana"), a.sent)
+
     def test_haiku_only_never_acts_without_haiku_and_keeps_asking(self):
         s = ch.settings_for({**C, "who_may_act": "haiku_only"})
         for decision, sent in (("none", False), ("wait", False), ("act", True)):
