@@ -5,7 +5,7 @@ rarely do. So the agent acts on two, and asks Haiku about one. A very wide scan 
 counts as two signs by itself.
 """
 import ipaddress
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from habits import Habits, facts
@@ -55,6 +55,16 @@ class CaseFile:
         for e in recording:
             if e["kind"] == "auth" and e["success"]:
                 self.known[e["user"]].add(e["src_ip"])
+        seen = defaultdict(Counter)            # inside address -> (user, machine) logins on an ordinary day
+        for e in recording:
+            if e["kind"] == "auth" and e["success"] and not str(e["src_ip"]).startswith("host:") and not self.is_outside(e["src_ip"]):
+                seen[e["src_ip"]][(e["user"], e["host"])] += 1
+        self.paths = {(e["src_ip"], e["dst_host"]) for e in recording if e["kind"] == "conn"}
+        self.desks = {}                        # only where one person nearly always uses one machine
+        for ip, c in seen.items():
+            (user, host), n = c.most_common(1)[0]
+            if n >= max(3, 0.6 * sum(c.values())):
+                self.desks[ip] = host
         self.habits = Habits(recording, self.is_outside, settings["learn_ticks"])
 
     def is_outside(self, address):
@@ -100,10 +110,16 @@ class CaseFile:
         inside, new_paths, new_programs = [], defaultdict(set), defaultdict(set)
         for e, new in self.history:            # first pass: count, and note what is suspicious by itself
             kind, src = e["kind"], str(e.get("src_ip", ""))
-            if kind in ("auth", "group_change") and "account" in new:
+            # A first login or admin grant already explains why the account is new.
+            if "account" in new and not ("login_from" in new or "works_at" in new
+                                         or (kind == "group_change" and "admin" in str(e["group"]).lower())):
                 account(e["user"], "new_account", "this account was never seen here before")
             if kind == "conn" and self.is_outside(src):
                 ports[src].add(e["port"])
+            elif kind == "conn" and self.s["link_clues"] and src in self.desks:
+                # Inferred origins need a pattern of unfamiliar connections, not one new path.
+                if (src, e["dst_host"]) not in self.paths:
+                    reached[self.desks[src]].add(e["dst_host"])
             elif kind == "conn" and src.startswith("host:"):
                 if "path" in new or not self.habits.recorded:
                     reached[src[5:]].add(e["dst_host"])
@@ -182,7 +198,7 @@ class CaseFile:
             if new:
                 sign("block_ip", ip, "new_destination", f"received data from {host}, never used here before")
                 sign("isolate_host", host, "new_destination", f"sent data to {ip}, never used here before")
-                if total >= self.s["big_transfer_bytes"] // 4 or len(sizes) >= 3:
+                if len(sizes) >= 2 and (total >= self.s["big_transfer_bytes"] // 4 or len(sizes) >= 3):
                     sign("block_ip", ip, "keeps_receiving", f"{len(sizes)} transfers, {total // 1000} KB in total")
             elif total >= self.s["big_transfer_bytes"] and not self.habits.recorded:
                 sign("block_ip", ip, "received_much", f"received {total // 1_000_000} MB from {host}")
@@ -204,7 +220,76 @@ class CaseFile:
             own = set(mine.signs) - {MOVED} if mine else set()
             if len(own) >= 2:                                # a clear case of its own, not just this same movement
                 sign("isolate_host", from_host, "suspicious_account", f"used by {user}, whose account looks stolen")
+        if self.s["tripwires"]:
+            self._tripwires(sign, account)
+        if self.s["link_clues"] and self.habits.recorded:
+            self._link(found, sign, account)
         return found
+
+    def _tripwires(self, sign, account):
+        """One touch counts as two signs on purpose: ordinary work never goes near a tripwire."""
+        traps = set(self.s["tripwires"])
+        for e, _ in self.history:
+            hit = traps & {e.get("user"), e.get("host"), e.get("dst_host")}
+            if not hit:
+                continue
+            why, src, who = f"touched the tripwire {min(hit)}", str(e.get("src_ip", "")), e.get("user")
+            host = src[5:] if src.startswith("host:") else self.desks.get(src)
+            for n in ("tripwire", "nobody_uses_it"):
+                if self.is_outside(src):
+                    sign("block_ip", src, n, why)
+                if host and host not in traps:
+                    sign("isolate_host", host, n, why)
+                if who and (e["kind"] != "auth" or e["success"] or who in traps):   # a failed login doesn't prove who tried
+                    account(who, n, why)
+
+    def _link(self, found, sign, account):
+        """A quiet attacker leaves one clue on each target, so no target ever has two. Connect them.
+        Found with agents/roi/learning_attacker.py, which beat the agent without this."""
+        entered, places, used, on = defaultdict(list), defaultdict(set), defaultdict(set), defaultdict(set)
+        for e, new in self.history:
+            src = str(e.get("src_ip", ""))
+            if e["kind"] == "auth" and e["success"]:
+                on[e["user"]].add(e["host"])
+                if self.is_outside(src):
+                    used[e["host"]].add(e["user"])
+                else:
+                    origin = src[5:] if src.startswith("host:") else self.desks.get(src)
+                    if origin:
+                        used[origin].add(e["user"])
+                        on[e["user"]].add(origin)
+                    if "login_to" in new or (src in self.desks and src not in self.known[e["user"]]):
+                        entered[e["host"]].append((e["tick"], e["user"]))
+        for e, new in self.history:
+            if e["kind"] != "transfer" or "upload_to" not in new or not self.is_outside(e["dst_ip"]):
+                continue
+            places[e["host"]].add(e["dst_ip"])
+            who = {user for tick, user in entered[e["host"]] if tick < e["tick"]}
+            if who:
+                why = f"{', '.join(sorted(who))} used an unfamiliar login route to {e['host']}, and then it sent data to a new address"
+                sign("isolate_host", e["host"], "entered_then_sent", why)
+                sign("block_ip", e["dst_ip"], "entered_then_sent", why)
+                if len(who) == 1:                  # with several newcomers we can't tell who did it
+                    account(min(who), "entered_then_sent", why)
+        for host, addresses in places.items():
+            if len(addresses) >= 2:
+                sign("isolate_host", host, "many_new_places", f"sent data to {len(addresses)} addresses never used here before")
+        for user, hosts in on.items():             # one person's two machines both start sending to new addresses
+            both = hosts & set(places)
+            if len(both) >= 2:                     # two uploads, so two clues
+                for host in both:
+                    account(user, f"sent_from_{host}", f"used {host}, which sent data to an address never used here before")
+                    sign("isolate_host", host, "two_senders", f"{user} used it and another machine that also sent data to a new address")
+        # Cutting off a machine is not enough: with the same password the attacker comes back on another one.
+        for (action, host), case in list(found.items()):
+            if action == "isolate_host" and len(set(case.signs) - {"suspicious_account"}) >= self.s["act_at"][action]:
+                for user in used[host]:
+                    account(user, "used_bad_host", f"was used on {host}, which looks taken over")
+        for host, users in used.items():
+            for user in users:
+                mine = found.get(("disable_account", user))
+                if ("isolate_host", host) in found and mine and "used_bad_host" in mine.signs and mine.points >= 2:
+                    sign("isolate_host", host, "suspicious_account", f"used by {user}, whose account looks stolen")
 
     def usual(self):
         """How often each sign shows up on an ordinary day: ({(action, sign): number of targets}, ticks).
