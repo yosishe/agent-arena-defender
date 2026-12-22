@@ -24,7 +24,7 @@ SCENARIOS = [(f"{attacker} / {office}", dict(attacker=attacker, **kw))
              for attacker in ATTACKERS for office, kw in OFFICES]
 
 
-def evaluate(brain="rules", prompt="v1", seeds=SEEDS, attackers=ATTACKERS):
+def evaluate(brain="rules", prompt="v2", seeds=SEEDS, attackers=ATTACKERS):
     rows, total_cost = [], 0.0
     for name, kw in SCENARIOS:
         if kw["attacker"] not in attackers:
@@ -51,7 +51,7 @@ def evaluate(brain="rules", prompt="v1", seeds=SEEDS, attackers=ATTACKERS):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--brain", choices=["none", "rules", "haiku"], default="rules")
-    p.add_argument("--prompt", default="v1")
+    p.add_argument("--prompt", default="v2")
     p.add_argument("--seeds", type=int, default=len(SEEDS), help="fewer seeds = cheaper haiku runs")
     p.add_argument("--attacker", choices=ATTACKERS, action="append", help="limit to these attackers")
     args = p.parse_args()

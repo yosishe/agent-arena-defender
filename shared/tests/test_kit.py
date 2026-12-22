@@ -124,3 +124,66 @@ class HarderArenaTests(unittest.TestCase):
         r = Result(stopped=True, stage_reached="initial_access", stage_index=1, ticks=5, false_positives=2)
         self.assertEqual(r.score_no_penalty, 80)
         self.assertEqual(r.score, 60)
+
+
+class RecordingClient:
+    """Fake model that never acts, and records what it was shown."""
+    def __init__(self, stop_reason="end_turn"):
+        self.messages = self
+        self.prompts = []
+        self.stop_reason = stop_reason
+
+    def create(self, **kw):
+        self.prompts.append(kw["messages"][0]["content"])
+        return FakeBlock(content=[], stop_reason=self.stop_reason,
+                         usage=FakeBlock(input_tokens=1000, output_tokens=100))
+
+
+class BlindSpotTests(unittest.TestCase):
+    def test_model_looks_at_quiet_attacker_before_any_detector_fires(self):
+        sim = Simulation(seed=1, attacker="slow")
+        d = Defender(PracticeAdapter(sim), brain="haiku")
+        d._client = RecordingClient()
+        for _ in range(16):
+            sim.step_once()
+            d(sim)
+        self.assertTrue(d._client.prompts, "the model was never asked")
+        first = d._client.prompts[0]
+        self.assertIn("Detector findings (signal -> suggested action):\nnone", first)
+        self.assertIn("failed logins from outside", " ".join(d._client.prompts))
+
+    def test_periodic_look_is_rate_limited(self):
+        sim = Simulation(seed=1, attacker="slow")
+        d = Defender(PracticeAdapter(sim), brain="haiku")
+        d._client = RecordingClient()
+        for _ in range(20):
+            sim.step_once()
+            d(sim)
+        self.assertLessEqual(len(d._client.prompts), 20 // 5 + 1)
+
+    def test_refusal_falls_back_to_rules(self):
+        sim = Simulation(seed=1)
+        d = Defender(PracticeAdapter(sim), brain="haiku")
+        d._client = RecordingClient(stop_reason="refusal")
+        self.assertTrue(sim.run(d).stopped)
+
+
+class DebriefTests(unittest.TestCase):
+    def _record(self, **sim_kw):
+        sim = Simulation(seed=3, **sim_kw)
+        d = Defender(PracticeAdapter(sim), brain="rules")
+        r = sim.run(d)
+        return {"result": {**r.__dict__, "score": r.score, "score_no_penalty": r.score_no_penalty},
+                "truth": sim.truth(), "decisions": d.decisions}
+
+    def test_debrief_names_wrong_actions_in_a_busy_office(self):
+        from shared.debrief.debrief import debrief
+        text = debrief(self._record(attacker="adaptive", busy=True, noise=3.0))
+        self.assertIn("שגוי", text)
+        self.assertIn("מה כדאי לשנות", text)
+
+    def test_debrief_works_without_ground_truth(self):
+        from shared.debrief.debrief import debrief
+        record = self._record()
+        record["truth"] = None
+        self.assertIn("בזירה האמיתית אין לנו את האמת", debrief(record))

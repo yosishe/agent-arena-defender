@@ -91,6 +91,14 @@ class Simulation:
         self.step = 0
         self.stopped = False
         self.won = False
+        self.timeline = []   # (tick, stage) each time the attacker starts a stage: ground truth for the debrief
+
+    def truth(self) -> dict:
+        """What really happened. Only the practice arena knows this; the real one will not tell us."""
+        return {"attacker": self.attacker, "victim_user": self.victim_user, "foothold": self.foothold,
+                "lateral_target": self.lateral_target, "malware": self.malware,
+                "attacker_ips": sorted(self.attacker_ips), "timeline": list(self.timeline),
+                "stopped": self.stopped, "won": self.won}
 
     # ---------- public API, shaped like what we expect from the organizers ----------
     def query_logs(self, since: int = 0, kind: str = None, host: str = None, limit: int = 200):
@@ -210,6 +218,8 @@ class Simulation:
     def _attack(self):
         stage = STAGES[self.stage_index]
         slow = self.attacker == "slow"
+        if not self.timeline or self.timeline[-1][1] != stage:
+            self.timeline.append((self.tick, stage))
         if stage in ("recon", "initial_access") and self._blocked_source():
             return
         if stage == "recon":

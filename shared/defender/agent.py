@@ -24,6 +24,8 @@ MODEL = "claude-haiku-5-5"
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
 RUNS_DIR = Path(__file__).resolve().parents[2] / "runs"   # git ignores runs/
 WINDOW_TICKS = 6          # how far back the detectors look
+HISTORY_TICKS = 24        # how far back the weak-signal hints look
+LOOK_EVERY = 5            # with no findings, the model still takes a look this often (haiku brain only)
 MAX_ACTIONS_PER_TICK = 3  # guard against a model that blocks everything
 # Our estimate from the public price list, per million tokens. Check it on the day.
 PRICE_IN, PRICE_OUT = 0.10, 0.50
@@ -47,10 +49,13 @@ TAKE_ACTION_TOOL = {
 
 
 class Defender:
-    def __init__(self, adapter, brain="rules", prompt_version="v1", log_path=None):
+    def __init__(self, adapter, brain="rules", prompt_version="v2", log_path=None):
         self.adapter = adapter
         self.brain = brain
-        self.window = []            # recent events
+        self.window = []            # recent events, for the fixed detectors
+        self.history = []           # a longer stretch, for the weak hints
+        self.last_look = -LOOK_EVERY
+        self.decisions = []         # every action taken, with its reason, for the debrief
         self.last_tick_seen = 0
         self.done = set()           # (action, target) already taken
         self.memory = []            # short notes the model sees next time
@@ -64,18 +69,29 @@ class Defender:
         now = self.adapter.now()
         new = self.adapter.fetch_logs(since=self.last_tick_seen + 1)
         self.last_tick_seen = now
-        self.window = [e for e in self.window + new if e["tick"] > now - WINDOW_TICKS]
+        self.history = [e for e in self.history + new if e["tick"] > now - HISTORY_TICKS]
+        self.window = [e for e in self.history if e["tick"] > now - WINDOW_TICKS]
         findings = [f for f in rules.detect(self.window) if (f[1], f[2]) not in self.done]
-        if not findings:
-            return
+        fallback = [{"action": a, "target": t, "reason": f"fallback: {s}"} for s, a, t in findings]
         if self.brain == "rules":
+            if not findings:
+                return
             decisions = [{"action": a, "target": t, "reason": s} for s, a, t in findings]
         else:
+            # The fixed detectors miss a quiet attacker, so the model also takes a periodic look
+            # at weak hints over a longer history, even when nothing crossed a threshold.
+            hints = rules.weak_signals(self.history)
+            periodic = hints and now - self.last_look >= LOOK_EVERY
+            if not findings and not periodic:
+                return
+            self.last_look = now
             try:
-                decisions = self._ask_haiku(now, findings)
+                decisions = self._ask_haiku(now, findings, hints)
             except Exception as err:  # network, rate limit, budget: keep defending with the rules
                 self._log({"tick": now, "model_error": repr(err)})
-                decisions = [{"action": a, "target": t, "reason": f"fallback: {s}"} for s, a, t in findings]
+                decisions = fallback
+            if decisions is None:     # the model declined to answer: act on the rules, like an error
+                decisions = fallback
         for d in decisions[:MAX_ACTIONS_PER_TICK]:
             key = (d["action"], d["target"])
             if key in self.done:
@@ -83,6 +99,7 @@ class Defender:
             result = self.adapter.do_action(d["action"], d["target"])
             self.done.add(key)
             self.memory.append(f"tick {now}: {d['action']} {d['target']} ({d['reason']})")
+            self.decisions.append({"tick": now, **d})
             self._log({"tick": now, "decision": d, "result": result, "findings": findings})
 
     # ---------- the model ----------
@@ -92,18 +109,25 @@ class Defender:
             self._client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
         return self._client
 
-    def _summary(self, now, findings):
+    def _summary(self, now, findings, hints=()):
         counts = Counter(e["kind"] for e in self.window)
         lines = [f"Tick {now}. Events in the last {WINDOW_TICKS} ticks: {dict(counts)}.", "",
                  "Detector findings (signal -> suggested action):"]
-        lines += [f"- {s} -> {a} {t}" for s, a, t in findings]
+        lines += [f"- {s} -> {a} {t}" for s, a, t in findings] or ["none"]
+        lines += ["", f"Weak hints from the last {HISTORY_TICKS} ticks (not proof on their own):"]
+        lines += [f"- {h}" for h in hints] or ["none"]
+        def outside(e):
+            src = str(e.get("src_ip", ""))
+            return bool(src) and not src.startswith(("10.", "host:"))
         suspicious = [e for e in self.window if e["kind"] in ("group_change", "transfer", "proc")
-                      or (e["kind"] == "auth" and not e["success"])][-15:]
+                      or (e["kind"] == "auth" and not e["success"])
+                      or (e["kind"] == "conn" and outside(e))][-15:]
         lines += ["", "Recent events worth a look (JSON):"] + [json.dumps(e) for e in suspicious]
         lines += ["", "Actions you already took:"] + (self.memory[-10:] or ["none yet"])
         return "\n".join(lines)
 
-    def _ask_haiku(self, now, findings):
+    def _ask_haiku(self, now, findings, hints=()):
+        """Returns the model's actions, or None if it declined to answer."""
         client = self._client_or_none()
         response = client.messages.create(
             model=MODEL,
@@ -111,14 +135,14 @@ class Defender:
             output_config={"effort": "low"},   # fast and cheap; raise it only if eval shows a gain
             system=self.system_prompt,
             tools=[TAKE_ACTION_TOOL],
-            messages=[{"role": "user", "content": self._summary(now, findings)}],
+            messages=[{"role": "user", "content": self._summary(now, findings, hints)}],
         )
         self.usage["input_tokens"] += response.usage.input_tokens
         self.usage["output_tokens"] += response.usage.output_tokens
         self.usage["calls"] += 1
         if response.stop_reason == "refusal":
             self._log({"tick": now, "refusal": True})
-            return []   # fall back to doing nothing this tick
+            return None
         return [dict(b.input) for b in response.content if b.type == "tool_use" and b.name == "take_action"]
 
     def cost_usd(self):
@@ -137,7 +161,8 @@ def main():
     p.add_argument("--adaptive", action="store_true", help="same as --attacker adaptive")
     p.add_argument("--attacker", choices=ATTACKERS, help="attacker style (our guess)")
     p.add_argument("--busy", action="store_true", help="busy office: normal activity that looks suspicious")
-    p.add_argument("--prompt", default="v1")
+    p.add_argument("--prompt", default="v2")
+    p.add_argument("--debrief", action="store_true", help="print a plain-Hebrew debrief after the run")
     args = p.parse_args()
     if args.brain == "haiku" and not os.environ.get("ANTHROPIC_API_KEY"):
         raise SystemExit("Set ANTHROPIC_API_KEY in your shell first. Never write it into a file in this repo.")
@@ -147,6 +172,10 @@ def main():
                      busy=args.busy, noise=3.0 if args.busy else 1.0)
     defender = Defender(PracticeAdapter(sim), brain=args.brain, prompt_version=args.prompt, log_path=log_path)
     result = sim.run(defender)
+    record = {"result": {**result.__dict__, "score": result.score, "score_no_penalty": result.score_no_penalty},
+              "truth": sim.truth(), "decisions": defender.decisions}
+    record_path = RUNS_DIR / f"{log_path.stem}-record.json"
+    record_path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"attacker={sim.attacker} busy={args.busy} stopped={result.stopped} stage={result.stage_reached} "
           f"ticks={result.ticks} wrong_actions={result.false_positives} "
           f"score={result.score} score_no_penalty={result.score_no_penalty}")
@@ -155,6 +184,11 @@ def main():
     if args.brain == "haiku":
         print(f"model calls={defender.usage['calls']} estimated cost=${defender.cost_usd():.4f}")
     print(f"decision log: {log_path}")
+    print(f"debrief: python3 -m shared.debrief.debrief {record_path.relative_to(RUNS_DIR.parent)}")
+    if args.debrief:
+        from shared.debrief.debrief import debrief
+        print()
+        print(debrief(record))
 
 
 if __name__ == "__main__":
