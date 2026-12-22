@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>הכנה מושגית ל־Agent Arena</title>
+<style>
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "DejaVu Sans", "Heebo", "Arial", sans-serif; color: #1b2433; direction: rtl; }
+.slide { width: 1280px; height: 720px; padding: 56px 72px; page-break-after: always; position: relative; background: #f7f8fb; overflow: hidden; }
+.slide:last-child { page-break-after: auto; }
+.slide::before { content: ""; position: absolute; top: 0; right: 0; left: 0; height: 10px; background: #0f766e; }
+h1 { font-size: 56px; margin: 0 0 18px; line-height: 1.15; }
+h2 { font-size: 40px; margin: 0 0 28px; color: #0f3d5c; }
+p, li, td, th { font-size: 25px; line-height: 1.45; }
+ul, ol { margin: 0; padding-right: 32px; }
+li { margin-bottom: 10px; }
+.lead { font-size: 30px; color: #334155; margin-bottom: 26px; }
+.muted { color: #64748b; font-size: 20px; }
+.ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.title { background: #0f3d5c; color: #fff; display: flex; flex-direction: column; justify-content: center; }
+.title::before { background: #14b8a6; }
+.title h1 { color: #fff; font-size: 64px; }
+.title p { color: #cbd5e1; font-size: 28px; margin: 6px 0; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; margin-top: 30px; }
+.fact { background: rgba(255,255,255,.08); border-radius: 12px; padding: 16px 22px; }
+.fact b { display: block; color: #5eead4; font-size: 20px; margin-bottom: 4px; }
+.fact span { font-size: 26px; color: #fff; }
+.loop { display: flex; gap: 18px; margin-top: 34px; align-items: stretch; }
+.step { flex: 1; background: #fff; border: 2px solid #cbd5e1; border-radius: 14px; padding: 18px; text-align: center; }
+.step .n { font-size: 20px; color: #0f766e; font-weight: bold; }
+.step .t { font-size: 28px; font-weight: bold; margin: 6px 0; }
+.step .d { font-size: 20px; color: #475569; line-height: 1.35; }
+.arrow { align-self: center; font-size: 34px; color: #94a3b8; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th { background: #0f3d5c; color: #fff; text-align: right; padding: 10px 14px; font-size: 22px; }
+td { border-bottom: 1px solid #e2e8f0; padding: 9px 14px; font-size: 21px; vertical-align: top; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.card { background: #fff; border-right: 8px solid #0f766e; border-radius: 10px; padding: 16px 22px; }
+.card b { font-size: 25px; display: block; margin-bottom: 4px; }
+.card span { font-size: 21px; color: #475569; line-height: 1.4; }
+.warn { border-right-color: #d97706; }
+.arch { display: flex; gap: 16px; align-items: center; margin: 20px 0 26px; }
+.box { background: #fff; border: 2px solid #0f3d5c; border-radius: 12px; padding: 16px; text-align: center; flex: 1; }
+.box b { font-size: 24px; display: block; }
+.box span { font-size: 19px; color: #475569; }
+.box.hl { border-color: #0f766e; background: #ecfdf5; }
+.tl { display: flex; flex-direction: column; gap: 12px; }
+.tl div { display: flex; gap: 18px; font-size: 23px; }
+.tl .time { min-width: 150px; font-weight: bold; color: #0f766e; }
+.badge { position: absolute; top: 30px; left: 72px; font-size: 17px; padding: 5px 14px; border-radius: 999px; font-weight: bold; }
+.known { background: #ccfbf1; color: #115e59; }
+.guess { background: #fef3c7; color: #92400e; }
+.rec { background: #e0e7ff; color: #3730a3; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.col { background: #fff; border-radius: 12px; padding: 18px 24px; }
+.col h3 { margin: 0 0 12px; font-size: 26px; }
+.col li { font-size: 21px; margin-bottom: 8px; }
+.gl td:first-child { font-weight: bold; white-space: nowrap; direction: ltr; text-align: right; }
+.cards, .two, .facts { direction: ltr; grid-auto-flow: dense; }
+.cards > *, .two > *, .facts > * { direction: rtl; }
+.cards > :nth-child(odd), .two > :nth-child(odd), .facts > :nth-child(odd) { grid-column: 2; }
+.cards > :nth-child(even), .two > :nth-child(even), .facts > :nth-child(even) { grid-column: 1; }
+.foot { position: absolute; bottom: 22px; left: 72px; font-size: 16px; color: #94a3b8; }
+.an { background: #fff; border-radius: 12px; padding: 16px 22px; margin-bottom: 14px; border-right: 8px solid #0f766e; }
+.an b { font-size: 22px; color: #0f766e; display: block; margin-bottom: 4px; }
+.an span { font-size: 22px; line-height: 1.45; color: #1e293b; }
+.bk { border-right-color: #d97706; }
+.bk b { color: #b45309; }
+.why { border-right-color: #3730a3; }
+.why b { color: #3730a3; }
+.gen { background: #e2e8f0; color: #334155; }
+.num { font-size: 22px; color: #0f766e; font-weight: bold; margin-bottom: 6px; }
+.chain { display: flex; gap: 10px; align-items: stretch; margin: 18px 0 22px; }
+.chain .box { padding: 12px 8px; }
+.chain .box b { font-size: 21px; }
+.chain .box span { font-size: 17px; }
+.q { background: #fff; border-radius: 12px; padding: 18px 24px; margin-bottom: 16px; border-right: 8px solid #3730a3; font-size: 24px; line-height: 1.45; }
+.small td { font-size: 19px; padding: 7px 12px; }
+.small th { font-size: 20px; padding: 8px 12px; }
+</style>
+</head>
+<body>
+
+<section class="slide title">
+  <h1>הכנה מושגית ל־<span class="ltr">Agent Arena</span></h1>
+  <p>חלק 1: מה המארגנים כנראה יעשו ומה מצפים מאיתנו</p>
+  <p>חלק 2: חמישה רעיונות יסוד בסייבר ובסוכנים, עם הסיבה מאחורי כל אחד</p>
+  <p class="muted" style="color:#94a3b8;margin-top:30px">בכל שקף מסומן מה ידע כללי ומה השערה שלנו לגבי ההאקתון הזה</p>
+  <div class="facts">
+    <div class="fact"><b>ידע כללי</b><span>נכון בכל מקום, לא תלוי במארגנים</span></div>
+    <div class="fact"><b>השערה שלנו</b><span>ניחוש על הזירה, לבדוק ביום עצמו</span></div>
+  </div>
+</section>
+
+<section class="slide title">
+  <p style="color:#5eead4;font-size:24px">חלק 1</p>
+  <h1>מה המארגנים כנראה יעשו, ומה הם מצפים מאיתנו</h1>
+  <p>כל שקף מסומן: מה כתוב בהודעת המארגנים, ומה ההסקה שלנו</p>
+</section>
+
+<section class="slide">
+  <span class="badge known">ידוע מהמארגנים</span>
+  <h2>האתגר במשפט אחד</h2>
+  <p class="lead">רשת מדומה של ארגון קטן. תוקף שהוא סוכן <span class="ltr">AI</span> מנסה להשיג בה מטרה. אנחנו בונים סוכן <span class="ltr">AI</span> שעוצר אותו לפני כן.</p>
+  <div class="cards">
+    <div class="card"><b>הסימולציה חיה</b><span>התקיפה מתרחשת בזמן אמת, לא כקובץ לוגים מוכן שמנתחים בנחת.</span></div>
+    <div class="card"><b>המגן עצמאי</b><span>סוכן <span class="ltr">LLM</span> שרץ לבד על <span class="ltr">claude-haiku-5-5</span>. אנחנו לא מחליטים במקומו בזמן הסבב.</span></div>
+    <div class="card"><b>הבנייה חופשית</b><span>לבנייה מותר כל מודל וכל כלי, והמארגנים ממליצים לעבוד עם <span class="ltr">coding agent</span>.</span></div>
+    <div class="card warn"><b>התוקף לומד</b><span>הוא לומד את ההגנה שלנו, ולכן עשוי להיות חזק יותר בסוף היום מאשר בבוקר.</span></div>
+  </div>
+  <p class="muted" style="margin-top:16px">האתגר המדויק ייחשף רק ביום עצמו.</p>
+</section>
+
+<section class="slide">
+  <span class="badge known">ידוע מהמארגנים</span>
+  <h2>מה כל קבוצה מקבלת</h2>
+  <table>
+    <tr><th>מה</th><th>מה זה אומר בפועל</th></tr>
+    <tr><td>סביבת אימון ובנייה</td><td>מקום לנסות את הסוכן מול התוקף לפני שנחשב ציון</td></tr>
+    <tr><td><span class="ltr">API</span> לשאילתות על הלוגים</td><td>העיניים של הסוכן: דרכו הוא רואה מה קורה ברשת</td></tr>
+    <tr><td>רשימת פעולות הגנה</td><td>הידיים של הסוכן: רק מה שברשימה אפשר לעשות</td></tr>
+    <tr><td>סוכן <span class="ltr">skeleton</span></td><td>קוד התחלתי שכבר מחובר לזירה. ממנו מתחילים</td></tr>
+    <tr><td>100 דולר ב־<span class="ltr">Anthropic API</span></td><td>לכל היום, גם לתוקף וגם למגן. כל קריאה ל־<span class="ltr">Haiku</span> יורדת מהם</td></tr>
+  </table>
+  <p class="muted" style="margin-top:16px">הסימולציה זמינה רק מהרשת האלחוטית במקום, אז מביאים לפטופ.</p>
+</section>
+
+<section class="slide">
+  <span class="badge guess">חלק ידוע, חלק השערה</span>
+  <h2>איך היום כנראה ירוץ</h2>
+  <div class="tl">
+    <div><span class="time">11:30</span><span>פתיחה וחשיפת האתגר. מקבלים את הממשק ואת הסוכן ההתחלתי <span class="muted">(השעה ידועה, הסדר השערה)</span></span></div>
+    <div><span class="time">שעות הבנייה</span><span>מחברים את הסוכן לזירה, מריצים מול התוקף בסביבת האימון, משפרים <span class="muted">(השערה)</span></span></div>
+    <div><span class="time">סבב 1</span><span>הערכה עם ציון. הסוכן רץ לבד <span class="muted">(ידוע שיש שני סבבים, התזמון לא ידוע)</span></span></div>
+    <div><span class="time">בין הסבבים</span><span>לומדים מהיומן איפה טעינו ומתקנים. התוקף גם הוא לומד <span class="muted">(השערה)</span></span></div>
+    <div><span class="time">סבב 2</span><span>הערכה שנייה. הציון של שני הסבבים קובע את המנצחים <span class="muted">(ידוע)</span></span></div>
+    <div><span class="time">סיום, 20:30</span><span>חמש הקבוצות המובילות מציגות לשופטים <span class="muted">(ידוע)</span></span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge guess">השערה שלנו</span>
+  <h2>מה התוקף כנראה יעשה</h2>
+  <p class="lead">המארגנים לא פירטו. זה הסדר המקובל בתקיפות אמיתיות, ולכן סביר שהסימולציה בנויה כך.</p>
+  <div class="chain">
+    <div class="box"><b>לסרוק</b><span>לבדוק אילו מחשבים ושירותים פתוחים</span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>להיכנס</b><span>לנחש סיסמה ולהתחבר</span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>להתחזק</b><span>להשיג הרשאות מנהל</span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>להתפשט</b><span>לזוז ממחשב למחשב</span></div>
+    <div class="arrow">←</div>
+    <div class="box hl"><b>להוציא</b><span>לגנוב מידע החוצה</span></div>
+  </div>
+  <ul>
+    <li>כל שלב משאיר עקבות אחרות בלוגים. בחלק 2 מוסבר איך מזהים כל אחד.</li>
+    <li>ידוע מהמארגנים: התוקף לומד. סביר שאחרי חסימה הוא יחליף כתובת או דרך פעולה.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <span class="badge guess">חלק ידוע, חלק השערה</span>
+  <h2>מה מצפים מאיתנו</h2>
+  <div class="cards">
+    <div class="card"><b>סוכן שרץ לבד</b><span><b style="display:inline;font-size:18px;color:#115e59">ידוע.</b> על <span class="ltr">Haiku</span>, בזמן אמת, בלי שנוגעים בו במהלך הסבב.</span></div>
+    <div class="card"><b>לעצור ביעילות</b><span><b style="display:inline;font-size:18px;color:#115e59">ידוע</b> שהציון משקף את יעילות הבלימה ואת אחוז ההצלחה. <b style="display:inline;font-size:18px;color:#92400e">השערה:</b> עצירה מוקדמת שווה יותר.</span></div>
+    <div class="card"><b>לזהות התנהגות</b><span><b style="display:inline;font-size:18px;color:#92400e">הסקה</b> מכך שהתוקף לומד: חוק על כתובת קבועה יישבר כשהוא יחליף כתובת.</span></div>
+    <div class="card"><b>לחסוך בתקציב</b><span><b style="display:inline;font-size:18px;color:#92400e">הסקה</b> מכך ש־100 הדולר משותפים לכל היום: קוד מסנן, ו־<span class="ltr">Haiku</span> מכריע רק במקרים העמומים.</span></div>
+    <div class="card warn"><b>לא לשבור את הארגון</b><span><b style="display:inline;font-size:18px;color:#92400e">השערה שלא אומתה:</b> חסימה של פעילות תקינה מורידה נקודות.</span></div>
+    <div class="card"><b>להסביר את הפתרון</b><span><b style="display:inline;font-size:18px;color:#115e59">ידוע</b> שחמש המובילות מציגות לשופטים. יומן החלטות עוזר להראות למה הסוכן פעל.</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge rec">המלצה שלנו</span>
+  <h2>מה לשאול בבוקר, לפני שכותבים שורה</h2>
+  <ol>
+    <li><b>הניקוד:</b> איך בדיוק מחושב, והאם חסימה שגויה מורידה נקודות? זה קובע כמה אגרסיבי להיות.</li>
+    <li><b>הסבבים:</b> מתי הם, ומה מותר לשנות ביניהם?</li>
+    <li><b>קוד מוכן:</b> האם מותר להשתמש בקוד כללי שהכנו מראש?</li>
+    <li><b>התקציב:</b> איך רואים כמה מה־100 דולר כבר נוצל?</li>
+    <li><b>אינטרנט:</b> האם יש גישה ל־<span class="ltr">Claude Code</span> ול־<span class="ltr">GitHub</span> מהרשת של הסימולציה?</li>
+    <li><b>קבוצה:</b> מה גודל הקבוצה, והאם היא נבנית במקום?</li>
+  </ol>
+</section>
+
+<section class="slide title">
+  <p style="color:#5eead4;font-size:24px">חלק 2</p>
+  <h1>חמשת רעיונות היסוד</h1>
+  <p>המושגים שצריך להבין כדי לבנות את המגן, עם אנלוגיה ונקודת השבירה שלה</p>
+</section>
+
+<section class="slide">
+  <h2>חמשת רעיונות היסוד</h2>
+  <p class="lead">אם מבינים את החמישה האלה, כל השאר הוא פרטים.</p>
+  <ol>
+    <li><b>לוגים הם העיניים:</b> הסוכן לא רואה את הרשת, רק את מה שנרשם עליה.</li>
+    <li><b>תקיפה זזה בשלבים:</b> כל שלב משאיר עקבות אחרות ודורש תגובה אחרת.</li>
+    <li><b>מזהים התנהגות, לא כתובת:</b> כתובת אפשר להחליף, דפוס פעולה קשה להסתיר.</li>
+    <li><b>לכל טעות יש מחיר:</b> גם חסימה מיותרת וגם תקיפה שפוספסה עולות נקודות.</li>
+    <li><b>הסוכן הוא לולאה:</b> לראות, להחליט, לפעול, לזכור, שוב ושוב בזמן אמת.</li>
+  </ol>
+  <p class="muted" style="margin-top:22px">רעיונות 1 עד 4 הם הבעיה. רעיון 5 הוא הפתרון שאנחנו בונים.</p>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <div class="num">רעיון 1 מתוך 5</div>
+  <h2>לוגים הם העיניים</h2>
+  <div class="two">
+    <div>
+      <div class="an"><b>אנלוגיה</b><span>מצלמות אבטחה בבניין משרדים. השומר לא מסתובב בכל חדר. הוא יושב מול מסכים ורואה רק מה שהמצלמות קולטות.</span></div>
+      <div class="an bk"><b>איפה האנלוגיה נשברת</b><span>מצלמה מראה תמונה. לוג הוא שורת טקסט על אירוע אחד: מי, מאיפה, לאן, מתי. רוב השורות תמימות, והשומר צריך למצוא את המעטות שלא.</span></div>
+      <div class="an why"><b>למה זה חשוב לנו</b><span>הסוכן יכול להחליט רק על מה שהוא רואה. מה שלא מגיע אליו בסיכום, מבחינתו לא קרה.</span></div>
+    </div>
+    <table class="small">
+      <tr><th>מושג</th><th>מה זה</th></tr>
+      <tr><td><span class="ltr">IP</span></td><td>כתובת של מחשב ברשת</td></tr>
+      <tr><td><span class="ltr">host</span></td><td>מחשב או שרת בתוך הארגון</td></tr>
+      <tr><td><span class="ltr">port</span></td><td>"דלת" במחשב לשירות מסוים</td></tr>
+      <tr><td><span class="ltr">account</span></td><td>משתמש עם סיסמה</td></tr>
+      <tr><td><span class="ltr">process</span></td><td>תוכנה שרצה כרגע במחשב</td></tr>
+      <tr><td><span class="ltr">auth log</span></td><td>ניסיון התחברות, הצליח או נכשל</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <div class="num">רעיון 2 מתוך 5</div>
+  <h2>תקיפה זזה בשלבים</h2>
+  <div class="an"><b>אנלוגיה</b><span>פורץ לבניין: בודק אילו דלתות פתוחות, נכנס דרך אחת, משיג מפתח מאסטר, עובר בין דירות, ובסוף יוצא עם השלל.</span></div>
+  <div class="chain">
+    <div class="box"><b>סיור</b><span>בודק דלתות<br><span class="ltr">recon</span></span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>כניסה</b><span>מנחש סיסמה<br><span class="ltr">initial access</span></span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>הרשאות</b><span>הופך למנהל<br><span class="ltr">privilege escalation</span></span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>התפשטות</b><span>עובר למחשבים אחרים<br><span class="ltr">lateral movement</span></span></div>
+    <div class="arrow">←</div>
+    <div class="box hl"><b>הוצאה</b><span>מוציא מידע<br><span class="ltr">exfiltration</span></span></div>
+  </div>
+  <div class="two">
+    <div class="an bk"><b>איפה האנלוגיה נשברת</b><span>תוקף אמיתי לא תמיד הולך לפי הסדר, ויכול לחזור אחורה או לדלג. בזירה נאמר שהתוקף לומד, אז הוא ישנה דרך אחרי שנחסום אותו.</span></div>
+    <div class="an why"><b>למה זה חשוב לנו</b><span>ככל שעוצרים מוקדם יותר, נגרם פחות נזק. השערה שלנו: גם הניקוד בזירה מתגמל עצירה מוקדמת.</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <h2>איך כל שלב נראה בלוגים</h2>
+  <table>
+    <tr><th>שלב</th><th>מה רואים בלוגים</th><th>תגובה טיפוסית</th></tr>
+    <tr><td>סיור</td><td>כתובת חיצונית אחת פונה להרבה <span class="ltr">ports</span> בזמן קצר (<span class="ltr">port scan</span>)</td><td>לחסום את הכתובת</td></tr>
+    <tr><td>כניסה</td><td>הרבה התחברויות שנכשלו לאותו משתמש, ואז אחת שמצליחה (<span class="ltr">brute force</span>)</td><td>לחסום כתובת, לנעול את המשתמש</td></tr>
+    <tr><td>הרשאות</td><td>תהליך לא מוכר רץ, משתמש נוסף לקבוצת המנהלים</td><td>לעצור את התהליך, לנעול את המשתמש</td></tr>
+    <tr><td>התפשטות</td><td>מחשב פנימי אחד מתחבר פתאום להרבה מחשבים אחרים</td><td>לבודד את המחשב</td></tr>
+    <tr><td>הוצאה</td><td>העברה גדולה במיוחד לכתובת חיצונית</td><td>לחסום את כתובת היעד</td></tr>
+  </table>
+  <p class="muted" style="margin-top:16px">שמות הפעולות בזירה האמיתית יגיעו מהמארגנים. אלה בערכת התרגול שלנו הם ניחוש.</p>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <div class="num">רעיון 3 מתוך 5</div>
+  <h2>מזהים התנהגות, לא כתובת</h2>
+  <div class="two">
+    <div>
+      <div class="an"><b>אנלוגיה</b><span>שומר שמחפש לא פרצוף מסוים, אלא מישהו שמנסה כל ידית בקומה. גם אם הפורץ מחליף כובע, הוא עדיין מנסה ידיות.</span></div>
+      <div class="an bk"><b>איפה האנלוגיה נשברת</b><span>גם עובד תמים מנסה לפעמים כמה פעמים סיסמה ששכח. לכן לא מספיק "חשוד", צריך סף: כמה פעמים, בכמה זמן, ממקור פנימי או חיצוני.</span></div>
+    </div>
+    <div>
+      <div class="an why"><b>למה זה חשוב לנו</b><span>המארגנים אמרו שהתוקף לומד. אם נחסום רק כתובות, הוא יחליף כתובת ויחזור. בערכת התרגול זה בדיוק ההבדל בין ציון 95 לציון 60.</span></div>
+      <div class="card" style="margin-top:4px"><b>שלושה מושגים</b><span><span class="ltr">baseline</span>: איך נראה יום רגיל ברשת.<br><span class="ltr">anomaly</span>: מה שחורג ממנו.<br><span class="ltr">threshold</span>: מאיזו כמות חריגה מגיבים.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <div class="num">רעיון 4 מתוך 5</div>
+  <h2>לכל טעות יש מחיר</h2>
+  <div class="two">
+    <div>
+      <div class="an"><b>אנלוגיה</b><span>גלאי עשן מעל הטוסטר. רגיש מדי: מצפצף כל בוקר ואנשים מנתקים אותו. לא רגיש: מפספס שריפה אמיתית.</span></div>
+      <div class="an bk"><b>איפה האנלוגיה נשברת</b><span>גלאי עשן רק מתריע. הסוכן שלנו פועל: חסימה שגויה של מחשב של עובד עוצרת את העבודה שלו, וזה נזק בפני עצמו.</span></div>
+    </div>
+    <table class="small">
+      <tr><th>מושג</th><th>מה קרה</th></tr>
+      <tr><td><span class="ltr">false positive</span></td><td>פעלנו נגד משהו תמים, כמו חסימת עובד</td></tr>
+      <tr><td><span class="ltr">false negative</span></td><td>התקיפה עברה ולא הגבנו</td></tr>
+      <tr><td><span class="ltr">precision</span></td><td>מכל הפעולות שלנו, כמה היו נכונות</td></tr>
+      <tr><td><span class="ltr">recall</span></td><td>מכל צעדי התוקף, כמה תפסנו</td></tr>
+    </table>
+  </div>
+  <div class="an why" style="margin-top:14px"><b>למה זה חשוב לנו</b><span>הסף קובע את האיזון ביניהם. השערה שלנו: יש קנס על פעולה שגויה. זו השאלה הראשונה למארגנים בבוקר, כי היא קובעת כמה אגרסיבי להיות.</span></div>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <div class="num">רעיון 5 מתוך 5</div>
+  <h2>הסוכן הוא לולאה</h2>
+  <div class="loop">
+    <div class="step"><div class="n">1</div><div class="t">לראות</div><div class="d">לשלוף לוגים חדשים ולסכם אותם</div></div>
+    <div class="arrow">←</div>
+    <div class="step"><div class="n">2</div><div class="t">להחליט</div><div class="d">המודל קורא את הסיכום ובוחר פעולה</div></div>
+    <div class="arrow">←</div>
+    <div class="step"><div class="n">3</div><div class="t">לפעול</div><div class="d">הקוד שלנו מבצע את הפעולה</div></div>
+    <div class="arrow">←</div>
+    <div class="step"><div class="n">4</div><div class="t">לזכור</div><div class="d">לרשום מה עשינו, כדי לא לחזור על זה</div></div>
+  </div>
+  <div class="two" style="margin-top:24px">
+    <div class="an"><b>אנלוגיה</b><span>שומר במשמרת: מסתכל במסכים, מחליט, לוחץ על כפתור, כותב ביומן, וחוזר למסכים.</span></div>
+    <div class="an bk"><b>איפה האנלוגיה נשברת</b><span>לשומר יש זיכרון. למודל אין: בכל קריאה הוא רואה רק מה ששלחנו לו עכשיו, וכל קריאה עולה זמן וכסף.</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge gen">ידע כללי</span>
+  <h2>איך מודל שפה "לוחץ על כפתור": <span class="ltr">tool use</span></h2>
+  <div class="arch">
+    <div class="box"><b>הקוד שלנו</b><span>שולח סיכום ורשימת כלים</span></div>
+    <div class="arrow">←</div>
+    <div class="box hl"><b><span class="ltr">Haiku</span></b><span>מחזיר בקשה: <span class="ltr">take_action(block_ip, …)</span></span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>הקוד שלנו</b><span>בודק את הבקשה ומבצע אותה</span></div>
+  </div>
+  <div class="two">
+    <div class="an"><b>אנלוגיה</b><span>מנהל שכותב פתק "תחסום את הכתובת הזו", ועובד שמבצע. המנהל לא נוגע במחשב בעצמו.</span></div>
+    <div class="an bk"><b>איפה האנלוגיה נשברת</b><span>העובד שלנו הוא קוד. הוא יכול לסרב: למשל לא לחסום כתובת פנימית, או לא יותר משלוש פעולות בבת אחת. זו שכבת בטיחות שאנחנו קובעים.</span></div>
+  </div>
+  <p class="muted" style="margin-top:12px">ידוע מהמארגנים: המגן רץ בזמן אמת על <span class="ltr">claude-haiku-5-5</span>, ויש רשימת פעולות הגנה מוגדרת.</p>
+</section>
+
+<section class="slide">
+  <span class="badge rec">המלצה שלנו</span>
+  <h2>חוקים לפני המודל</h2>
+  <p class="lead">רפלקס מהיר, ואחריו שיקול דעת.</p>
+  <div class="cards">
+    <div class="card"><b>חוקים קבועים</b><span>מהירים, חינמיים, צפויים. טובים בדברים ברורים כמו סריקת פורטים או העברה ענקית החוצה.</span></div>
+    <div class="card"><b>המודל</b><span>איטי יותר ועולה טוקנים. טוב במקרים עמומים: אותו דפוס מכתובת חדשה, או צירוף של כמה סימנים חלשים.</span></div>
+    <div class="card"><b>למה לשלב</b><span>אם המודל לא עונה, נגמר התקציב או יש תקלת רשת, החוקים ממשיכים להגן. כך זה בנוי בערכת התרגול.</span></div>
+    <div class="card warn"><b>מחיר</b><span>התקציב של 100 דולר משותף לתוקף ולמגן לכל היום (ידוע מהמארגנים). לא קוראים למודל בכל שנייה, רק כשיש ממצא.</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge rec">המלצה שלנו</span>
+  <h2>שיטת עבודה: ארבעה מושגים</h2>
+  <div class="cards">
+    <div class="card"><b><span class="ltr">adapter</span></b><span>קובץ אחד שמדבר עם הזירה. ביום עצמו מחליפים רק אותו, וכל השאר נשאר. כמו מתאם חשמל בחו"ל.</span></div>
+    <div class="card"><b><span class="ltr">prompt</span> כגרסה</b><span>כל שינוי בהוראות למודל הוא קובץ חדש: <span class="ltr">v1</span>, <span class="ltr">v2</span>. כך יודעים מה השתנה ואפשר לחזור אחורה.</span></div>
+    <div class="card"><b><span class="ltr">eval</span></b><span>מבחן חוזר עם אותן שאלות. אם הציון עלה, זה בזכות השינוי ולא בגלל מזל. לכן ה־<span class="ltr">seeds</span> קבועים.</span></div>
+    <div class="card"><b>יומן החלטות</b><span>כל פעולה נרשמת עם הסיבה. אחרי סבב רואים איפה הסוכן טעה, במקום לנחש.</span></div>
+  </div>
+  <div class="an bk" style="margin-top:18px"><b>איפה ה־<span class="ltr">eval</span> שלנו נשבר</b><span>הוא רץ על הסימולציה שלנו, שהיא ניחוש. ציון גבוה אצלנו לא מבטיח ציון גבוה בזירה. ביום עצמו בונים <span class="ltr">eval</span> על הלוגים האמיתיים.</span></div>
+</section>
+
+<section class="slide">
+  <h2>איך הכל מתחבר</h2>
+  <div class="chain">
+    <div class="box"><b>לוגים</b><span>מה רואים</span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>התנהגות</b><span>מה חשוד בתוכם</span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>שלב</b><span>איפה התוקף נמצא</span></div>
+    <div class="arrow">←</div>
+    <div class="box"><b>מחיר טעות</b><span>האם כדאי לפעול</span></div>
+    <div class="arrow">←</div>
+    <div class="box hl"><b>לולאה</b><span>פועלים, זוכרים, חוזרים</span></div>
+  </div>
+  <ul>
+    <li>הלוגים קובעים מה אפשר לזהות. בלי לוג על העברת קבצים, אין דרך לתפוס הוצאת מידע.</li>
+    <li>ההתנהגות אומרת באיזה שלב התוקף, והשלב אומר איזו פעולה תעצור אותו.</li>
+    <li>מחיר הטעות קובע את הסף: מתי מספיק חשוד כדי לפעול.</li>
+    <li>הלולאה מחברת הכל, והזיכרון שלה מונע לחסום את אותו דבר פעמיים.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <h2>מה ידוע ומה ניחוש לגבי הזירה</h2>
+  <div class="two">
+    <div class="col"><h3 style="color:#115e59">ידוע מהמארגנים</h3><ul>
+      <li>רשת מדומה של ארגון קטן ותוקף <span class="ltr">AI</span></li>
+      <li>המגן רץ לבד, בזמן אמת, על <span class="ltr">Haiku 5.5</span></li>
+      <li>יש <span class="ltr">API</span> לשאילתות על לוגים ורשימת פעולות</li>
+      <li>מקבלים סביבת אימון וסוכן התחלתי</li>
+      <li>התוקף לומד. שני סבבי הערכה</li>
+    </ul></div>
+    <div class="col"><h3 style="color:#92400e">השערה שלנו</h3><ul>
+      <li>התקיפה עוברת בשלבים כמו בשקפים</li>
+      <li>עצירה מוקדמת שווה יותר נקודות</li>
+      <li>יש קנס על פעולה שגויה</li>
+      <li>סוגי הלוגים והפעולות דומים לשלנו</li>
+      <li>החוקים לבד לא יספיקו מול תוקף שלומד</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="slide">
+  <span class="badge rec">לתרגול עד רביעי</span>
+  <h2>שלושה תרגילים בערכת התרגול</h2>
+  <ol>
+    <li><b>לשחק עם סף:</b> להוריד את <span class="ltr">FAILED_LOGIN_THRESHOLD</span> ל־1, להריץ <span class="ltr">eval</span> ולראות אם מופיעות פעולות שגויות. זה רעיון 4 בפועל.</li>
+    <li><b>להוסיף גלאי:</b> למשל התחברות בשעה לא רגילה. לכתוב לו בדיקה. זה רעיון 3 בפועל.</li>
+    <li><b>לכתוב <span class="ltr">prompt v2</span>:</b> ולהשוות ל־<span class="ltr">v1</span> על אותם <span class="ltr">seeds</span>. זה רעיון 5 ושיטת העבודה.</li>
+  </ol>
+  <p class="muted" style="margin-top:20px">את הפקודות להרצה אפשר למצוא ב־<span class="ltr">shared/README.md</span>. אפשר לבקש מ־<span class="ltr">Claude Code</span> לעשות כל תרגיל איתך צעד אחרי צעד.</p>
+</section>
+
+<section class="slide">
+  <h2>בדוק שהבנת</h2>
+  <div class="q">1. התוקף החליף כתובת אחרי שחסמנו אותו, וממשיך לנחש סיסמה לאותו משתמש. מה הסוכן צריך לעשות עכשיו, ולמה חסימת הכתובת החדשה לבד לא מספיקה?</div>
+  <div class="q">2. העלינו את הסף כך שהסוכן פועל רק כשהוא בטוח מאוד. מה ישתפר ומה עלול להיפגע?</div>
+  <div class="q">3. למה המודל לא חוסם בעצמו, ומה הקוד שלנו יכול לעשות שהמודל לא יכול?</div>
+  <p class="muted">אפשר לענות לי במילים שלך, ואני אגיד איפה יש פער.</p>
+</section>
+
+</body>
+</html>
