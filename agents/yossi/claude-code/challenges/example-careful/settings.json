@@ -1,9 +1,9 @@
 {
+ "act_at": {
+  "isolate_host": 3
+ },
  "ask_model_at": {
   "disable_account": 99,
   "isolate_host": 99
- },
- "act_at": {
-  "isolate_host": 3
  }
 }

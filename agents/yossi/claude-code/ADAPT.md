@@ -14,7 +14,7 @@
 | מה משנים | איפה | כמה זה שווה אצלנו |
 |---|---|---|
 | הקלטה של יום רגיל, כדי שהסוכן ידע מה חדש | `pipeline.py record` | 44 מול 10 נקודות במבחן החסוי |
-| עובדות האתגר: ניקוד, פעולות, שעון | `challenges/real/challenge.json` | עד 12 נקודות, תלוי כמה הניקוד שונה |
+| עובדות האתגר: ניקוד, פעולות, שעון | `challenges/real/challenge.json` | עד 13 נקודות, תלוי כמה הניקוד שונה |
 | סוגי הסימנים שהקוד מחפש | `case_file.py` | תלוי מה חסר. כאן חוסר אחד יכול להפיל הכול |
 | ההנחיות ל־Haiku | `prompt.md` | עד כ־5 נקודות אם הוא מדויק ומהיר, ומינוס אם לא |
 
@@ -55,7 +55,7 @@ Create agents/yossi/claude-code/challenges/real/challenge.json with the facts of
 - scoring: positive numbers, a penalty is written without a minus. Spread their stages over our five:
   before entry, first entry, more rights, moving between machines, reaching the goal.
 - actions: map theirs to our four names. Set "allowed": false for one they don't have. In "what_it_does",
-  write what their documents say it does and what it breaks. If they have an action we lack, tell me, don't add it.
+  write what their documents say it does and what it breaks, starting with a verb ("cuts one machine off ..."). If they have an action we lack, tell me, don't add it.
 - log_kinds: only the kinds their logs really have. delay_ticks: how long an action takes to land.
 - network.office_networks: their internal address ranges. never_touch: machines that must stay up,
   such as the log server.
@@ -78,14 +78,29 @@ Finish with two short lists: what you took from the documents, and what you had 
 ```
 Three additions for the agent in agents/yossi/claude-code:
 - An internal machine as the source of a login or connection must become "host:<its name>", even if their logs
-  give its internal address. If there is a list of machines and addresses, use it for the translation.
+  give its internal address. If there is a list of machines and addresses, use it for the translation. If there
+  is none, leave the address as it is and tell me how many events are affected: the agent can't see spreading there.
 - Every field in FIELDS in agents/yossi/claude-code/case_file.py must be filled, or the event is skipped.
   If a field does not exist in their logs, use a fixed word such as "unknown" and tell me which.
 - If their query returns a limited number of rows, keep asking until there are no more, in every fetch.
-Save the adapter in private/ if it contains their addresses or names, otherwise next to this agent.
+Save the adapter as private/arena_adapter.py. From the root of the repo it is then
+private.arena_adapter:ArenaAdapter.
 ```
 
 <div dir="rtl">
+
+בכל טרמינל שמריץ פקודה מול הזירה, מגדירים קודם את הכתובת והמפתח שלהם. רק שם, אף פעם לא בקובץ:
+
+</div>
+
+```
+export ARENA_URL=<their address> ARENA_TOKEN=<our token>
+python3 -m shared.connect.smoke_test --adapter private.arena_adapter:ArenaAdapter
+```
+
+<div dir="rtl">
+
+את הפקודות הארוכות (`record`, `live`, `tune`) מריצים בטרמינל משלכם. Claude Code עוצר פקודה אחרי שתי דקות, אלא אם מבקשים ממנו להריץ אותה ברקע.
 
 ### 3. הקלטה של יום רגיל (45 עד 55)
 
@@ -94,7 +109,7 @@ Save the adapter in private/ if it contains their addresses or names, otherwise 
 </div>
 
 ```
-python3 agents/yossi/claude-code/pipeline.py record --adapter <MODULE>:<CLASS> --seconds 300
+python3 agents/yossi/claude-code/pipeline.py record --adapter private.arena_adapter:ArenaAdapter --seconds 300
 ```
 
 <div dir="rtl">
@@ -109,7 +124,7 @@ python3 agents/yossi/claude-code/pipeline.py record --adapter <MODULE>:<CLASS> -
 
 ```
 python3 agents/yossi/claude-code/pipeline.py live --challenge real --brain code \
-    --adapter <MODULE>:<CLASS> --recording private/ordinary.jsonl
+    --adapter private.arena_adapter:ArenaAdapter --recording private/ordinary.jsonl
 ```
 
 <div dir="rtl">
@@ -137,7 +152,7 @@ python3 agents/yossi/claude-code/pipeline.py measure --challenge real --save
 ```
 python3 agents/yossi/claude-code/pipeline.py tune --challenge real
 python3 agents/yossi/claude-code/pipeline.py live --challenge real --brain haiku \
-    --adapter <MODULE>:<CLASS> --recording private/ordinary.jsonl
+    --adapter private.arena_adapter:ArenaAdapter --recording private/ordinary.jsonl
 ```
 
 <div dir="rtl">
@@ -151,7 +166,7 @@ python3 agents/yossi/claude-code/pipeline.py live --challenge real --brain haiku
 </div>
 
 ```
-Read the newest runs/live-*.jsonl and the events of that round. Do not change code yet.
+Read the newest runs/live-*.jsonl (what we did and why) and runs/live-*.events.jsonl (everything we saw). Do not change code yet.
 1. What did the attacker do, step by step, and at which tick could we first have known?
 2. Which of our actions were wrong, and which sign caused each one?
 3. For the first attacker step we missed: is the evidence in the logs at all? If yes, which sign in
@@ -172,7 +187,7 @@ Then propose ONE change, the smallest that would have helped, and how we will kn
 
 **הכלל:** שינוי אחד, סבב אחד, שורה אחת בטבלה. אם שני שינויים ברצף לא עזרו, חוזרים ללוגים.
 
-כשיש 20 שאלות אמיתיות שנשלחו ל־Haiku (הקבצים `runs/live-*.questions.json`), ממלאים בכל אחת `"right": "act"` או `"wait"` לפי מה שקרה באמת, ומודדים עליהן: `measure --cases runs/<הקובץ>`. זה המבחן הטוב ביותר ל־`prompt.md`, כי אלה המקרים שלהם ולא שלנו.
+**מבחן מהמקרים שלהם.** `live --brain advice` שואל את Haiku על כל מקרה לא ברור ורק רושם מה הוא ענה. הקוד לבדו מגן, אז אין סיכון. כשיש כ־20 שאלות (הקבצים `runs/live-*.questions.json`), ממלאים בכל אחת `"right": "act"` או `"wait"` לפי מה שקרה באמת, ומודדים עליהן: `measure --cases runs/<הקובץ>`. זה המבחן הטוב ביותר ל־`prompt.md`, כי אלה המקרים שלהם ולא שלנו.
 
 ## עד סוף היום
 
@@ -203,3 +218,11 @@ Then propose ONE change, the smallest that would have helped, and how we will kn
 python3 agents/yossi/claude-code/drill/server.py --ordinary    # terminal 1: an ordinary day, to record
 python3 agents/yossi/claude-code/drill/server.py --seed 7      # terminal 1: a round with an attacker
 ```
+
+<div dir="rtl">
+
+כל הפעלה של השרת היא סבב חדש, והשעון רץ מרגע ההפעלה. לכן מכינים את הפקודה בטרמינל השני, מפעילים את השרת, ומיד אחריו את הסוכן.
+
+**כבר ניסינו (22.12).** סוכן קוד שקיבל רק את המדריך ואת ה־BRIEF, ולא ידע מה יש בשרת, עבר את כל שבעת השלבים ב־12 דקות. צוות אנושי יצטרך יותר, בעיקר לקריאה ולשאלות. עם הקלטה: התוקף נעצר, בלי טעויות, אבל בשלב האחרון (10 נקודות מתוך 50). בלי הקלטה: נעצר, עם שתי טעויות, וציון של מינוס 40. החזרה מצאה תשעה מקומות שבהם המדריך או הפקודות בלבלו, והם תוקנו.
+
+</div>

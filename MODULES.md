@@ -101,7 +101,9 @@
 |---|---|---|---|
 | Codex | `agents/yossi/codex/` | ריק, מוכן לעבודה | `AGENTS.md` |
 | Antigravity | `agents/yossi/antigravity/` | ריק, מוכן לעבודה | `AGENTS.md` |
-| Claude Code | `agents/yossi/claude-code/` | סוכן חדש בבנייה, בענף נפרד | `AGENTS.md` |
+| Claude Code | `agents/yossi/claude-code/` | סוכן עובד, עם מבחן קבוע וצינור התאמה לאתגר. עוד לא רץ מול Haiku אמיתי | `README.md` |
+
+הסוכן ב־`claude-code/` משתמש באותו adapter כמו `shared/connect/`. ביום עצמו פותחים את `claude-code/ADAPT.md`, ולמה הוא בנוי כך כתוב ב־`claude-code/EXPERIMENTS.md`.
 
 - **איך מריצים:** כל גרסה מתעדת את ההרצה שלה ב־README בתיקייה שלה. כדאי לבנות על `shared/` ולא להעתיק אותו.
 - **תלוי ב:** `shared/` לפי הצורך.

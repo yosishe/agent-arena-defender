@@ -1,4 +1,5 @@
-"""SECOND HELD-OUT set of practice arenas. Do not open while building or tuning a defender.
+"""SECOND HELD-OUT set of practice arenas. Opened on 22 December, after the one run in EXPERIMENTS.md
+(43.7), so it no longer proves an improvement. Written by a session that had not seen the defender.
 
 Four organisations and four attackers, k1..k4, with the public API, event format, actions and
 scoring of shared/arena/sim.py. Everything here is a guess at what could turn up.

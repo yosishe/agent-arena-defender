@@ -3,6 +3,7 @@
 """
 import json
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -94,6 +95,15 @@ class CaseFileTests(unittest.TestCase):
         f.add([{**usual, "name": "tar.exe"}], now=1)
         self.assertIn(("kill_process", "tar.exe"), f.cases())
 
+    def test_a_login_from_someone_elses_machine_is_a_sign(self):
+        def login(tick, src):
+            return {"tick": tick, "kind": "auth", "user": "dana", "host": "git", "src_ip": f"host:{src}", "success": True}
+        f = CaseFile(S, [login(1, "ws-01")])
+        f.add([login(1, "ws-01")], 1)
+        self.assertEqual(f.cases(), {})
+        f.add([login(2, "ws-09")], 2)
+        self.assertEqual(set(f.cases()[("isolate_host", "ws-09")].signs), {"stranger_here"})
+
     def test_recording_of_a_practice_office_has_no_attacker_in_it(self):
         for kind in arenas.KINDS:
             _, make = next(arenas.games(kind, [3]))
@@ -146,6 +156,15 @@ class DefenderTests(unittest.TestCase):
         a.events = [fail(1)] * 3
         self.run_turn(a, ListJudge("act"), turns=2)
         self.assertEqual(a.sent, [("disable_account", "dana")])
+
+    def test_advice_is_heard_and_not_acted_on(self):
+        a, judge = FakeAdapter(), ListJudge("act")
+        d = Defender(a, ch.settings_for(C, {"model_only_advises": True}), judge)
+        for tick in range(1, 4):
+            a.tick, a.events = tick, [fail(1), fail(1), fail(1)]
+            d()
+        self.assertTrue(judge.questions)
+        self.assertEqual(a.sent, [])
 
     def test_no_usable_answer_changes_nothing_and_is_asked_once_more(self):
         a, j = FakeAdapter(), ListJudge("none")
@@ -261,6 +280,14 @@ class PipelineTests(unittest.TestCase):
         answers = [haiku.ask_once(pipeline.FakeClient("refusal"), "s", c["text"]) for c in cases]
         failed = [what for ok, what, *_ in pipeline.verdicts(answers, cases, C) if not ok]
         self.assertEqual(failed, ["refusals", "acts on innocent", "misses attacks"])
+
+    def test_live_keeps_every_event_it_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a, path = FakeAdapter(), Path(folder) / "events.jsonl"
+            a.events = [fail(1), fail(2)]
+            pipeline.keep_events(a, path)
+            self.assertEqual(a.fetch_logs(2), [fail(2)])
+            self.assertEqual(pipeline.read_recording([path]), [fail(2)])
 
     def test_exam_is_balanced_and_groups_do_not_share_cases(self):
         e = json.loads(exam.FILE.read_text(encoding="utf-8"))

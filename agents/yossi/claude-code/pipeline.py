@@ -136,6 +136,11 @@ def cmd_tune(args):
     path = ch.FOLDER / args.challenge / "settings.json"
     path.write_text(json.dumps(chosen, indent=1) + "\n", encoding="utf-8")
     print(f"\nSaved to {path.relative_to(REPO)}: {chosen or 'the defaults'}")
+    off = [a for a, n in chosen.get("ask_model_at", {}).items() if n == 99 and c["actions"][a]["allowed"]]
+    if off:
+        print(f"Haiku is not asked about: {', '.join(off)}. With the error rates in challenge.json it costs more there than it adds.\n"
+              "If those rates are guesses, run `measure --save` and tune again. If the rules demand that Haiku takes part, "
+              "check that something is left for it.")
 
 
 def _with_model(job):
@@ -251,7 +256,7 @@ def cmd_measure(args):
         ch.save_haiku(args.challenge, {"answer_seconds": seconds, "acts_on_innocent": round(innocent, 2), "misses_attack": round(missed, 2)})
         print("Saved the measured numbers into challenge.json. Now run tune again.")
     if args.fake:
-        print("This was a pretend model. No call was made and no money was spent.")
+        print("This was a pretend model. No call was made, no money was spent, and nothing was saved to challenge.json.")
     print("RESULT: " + ("PASS. Haiku can take the slow lane." if all(r[0] for r in results)
                         else "FAIL. Fix the first FAIL above, then run again. Until then play with --brain code."))
 
@@ -265,9 +270,16 @@ def make_judge(args, c):
     return haiku.HaikuJudge(client, c, args.effort, args.forced, args.max_usd)
 
 
+def settings_of(args):
+    s = ch.load_settings(args.challenge)
+    if args.brain == "advice":               # ask about everything unclear, act on nothing it says: free practice for the prompt
+        s["ask_model_at"], s["model_only_advises"] = dict.fromkeys(s["ask_model_at"], 1), True
+    return s
+
+
 def new_log(prefix):
     RUNS.mkdir(exist_ok=True)
-    return RUNS / f"{prefix}-{int(time.time())}.jsonl"
+    return RUNS / f"{prefix}-{time.strftime('%d-%H%M%S')}-{os.getpid()}.jsonl"
 
 
 def finish(judge, defender, log):
@@ -286,7 +298,7 @@ def finish(judge, defender, log):
 def cmd_play(args):
     """A practice game on a real clock: ticks pass while Haiku thinks, like in the event."""
     from shared.debrief.debrief import debrief
-    c, settings = ch.load(args.challenge), ch.load_settings(args.challenge)
+    c, settings = ch.load(args.challenge), settings_of(args)
     if args.arena in arenas.RICH:
         cls, kw = arenas.RICH[args.arena], {"seed": args.seed}
     else:
@@ -305,6 +317,9 @@ def cmd_play(args):
     print(f"{'STOPPED' if result.stopped else 'MISSED'} at stage {result.stage_reached}, tick {result.ticks}. "
           f"Wrong actions: {len(adapter.wrong)}. Score: {ch.score(result, adapter.wrong, c):.0f}")
     finish(judge, defender, log)
+    if args.arena in arenas.RICH:
+        print("(The Hebrew explanation knows only the arenas practice, hard and varied.)")
+        return
     print()
     print(debrief({"result": {**result.__dict__, "score": result.score, "score_no_penalty": result.score_no_penalty},
                    "truth": sim.truth(), "decisions": defender.decisions}))
@@ -314,14 +329,35 @@ def read_recording(paths):
     """Recorded events, one JSON object per line, from any number of files."""
     out = []
     for path in paths:
+        if not Path(path).exists():
+            raise SystemExit(f"No file {path}. Make it with `record`, or run without --recording.")
         out += [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
     return out
 
 
+def connect(spec):
+    from shared.connect.smoke_test import load
+    if not os.environ.get("ARENA_URL"):
+        raise SystemExit("Set the arena's address and token in this terminal first:\n"
+                         "export ARENA_URL=http://... ARENA_TOKEN=...")
+    return load(spec)
+
+
+def keep_events(adapter, path):
+    """Also write every event the agent reads to a file, to learn from after the round."""
+    original = adapter.fetch_logs
+
+    def fetch_logs(since):
+        new = original(since)
+        with open(path, "a", encoding="utf-8") as f:
+            f.writelines(json.dumps(e, ensure_ascii=False) + "\n" for e in new)
+        return new
+    adapter.fetch_logs = fetch_logs
+
+
 def cmd_record(args):
     """Watch without acting, and save the events. Best while nobody attacks: this becomes "normal"."""
-    from shared.connect.smoke_test import load
-    adapter, seen, events, start = load(args.adapter), 0, [], time.monotonic()
+    adapter, seen, events, start = connect(args.adapter), 0, [], time.monotonic()
     while time.monotonic() - start < args.seconds:
         events += adapter.fetch_logs(since=seen + 1)
         seen = adapter.now()
@@ -336,21 +372,24 @@ def cmd_record(args):
 
 def cmd_live(args):
     """Against a running arena, through an adapter (see shared/connect/CONNECT.md)."""
-    from shared.connect.smoke_test import load
-    c, settings = ch.load(args.challenge), ch.load_settings(args.challenge)
+    c, settings = ch.load(args.challenge), settings_of(args)
+    ordinary, adapter = read_recording(args.recording), connect(args.adapter)
     judge, log = make_judge(args, c), new_log("live")
-    adapter = load(args.adapter)
-    ordinary = read_recording(args.recording)
+    events_file = log.with_suffix(".events.jsonl")
+    keep_events(adapter, events_file)
     if not ordinary:
         print("No recording of ordinary work. The agent is much weaker this way: see `record`.")
     defender = Defender(adapter, settings, judge, log, ordinary)
-    start, slowest, problems = time.monotonic(), 0.0, 0
+    start, slowest, problems, turns = time.monotonic(), 0.0, 0, 0
     while time.monotonic() - start < args.max_seconds:
         begin = time.monotonic()
         try:
             defender()
+            turns += 1
             state = adapter.status() if hasattr(adapter, "status") else {"state": "running"}
         except Exception as err:                          # one bad answer from the arena must not end the defence
+            if not turns:
+                raise SystemExit(f"The first turn failed, so nothing is being defended: {err!r:.300}\nCheck the address and the token, then run smoke_test.")
             problems += 1
             state = {"state": "running"}
             if problems <= 3:
@@ -360,7 +399,7 @@ def cmd_live(args):
             print("finished:", state)
             break
         time.sleep(args.every)
-    print(f"slowest turn {slowest:.2f}s, problems {problems}")
+    print(f"slowest turn {slowest:.2f}s, problems {problems}\nevents: {events_file.relative_to(REPO)}")
     finish(judge, defender, log)
 
 
@@ -378,7 +417,8 @@ def main():
         q.add_argument("--fake", choices=["ok", "slow", "refusal", "max_tokens"], help="no key, no cost: a pretend model")
     for name in ("play", "live"):
         q = parsers[name]
-        q.add_argument("--brain", choices=["code", "haiku"], default="code")
+        q.add_argument("--brain", choices=["code", "haiku", "advice"], default="code",
+                       help="advice: Haiku is asked about every unclear case, and its answers are written down but not acted on")
         q.add_argument("--max-usd", type=float, default=0.25, help="stop asking Haiku after this much, per game")
     m = parsers["measure"]
     m.add_argument("--calls", type=int, default=20, help="0 = the whole group")

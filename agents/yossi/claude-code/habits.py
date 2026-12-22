@@ -13,6 +13,8 @@ def facts(e, is_outside):
         out = [("account", e["user"])]
         if e["success"]:
             out.append(("login_from", e["user"], src) if is_outside(src) else ("login_to", e["user"], e["host"]))
+            if src.startswith("host:"):
+                out.append(("works_at", e["user"], src[5:]))
         return out
     if kind == "conn":
         return [("path", src[5:], e["dst_host"])] if src.startswith("host:") else []

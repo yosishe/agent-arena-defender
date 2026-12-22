@@ -14,6 +14,7 @@ DEFAULTS = {
     "max_actions_per_tick": 3,
     "max_isolations": 99,
     "clear_cases_to_model": False,   # True only if the organizers insist that every action goes through Haiku
+    "model_only_advises": False,     # True: Haiku's answers are written down, and only code acts
     "clear_deadline_ticks": 3,       # and then code still acts if no answer came by this time
     "big_transfer_bytes": 20_000_000,
     # These three are facts about the network. They come from challenge.json.

@@ -121,6 +121,8 @@ class CaseFile:
                     inside.append((e["user"], src[5:], e["host"]))
                     if "login_to" in new:
                         visited[e["user"]].add(e["host"])
+                    if "works_at" in new and self.habits.recorded:
+                        sign("isolate_host", src[5:], "stranger_here", f"{e['user']} logged in to {e['host']} from here, and never worked from here before")
                 else:
                     refused[(e["user"], src[5:])].add(e["host"])
             elif kind == "group_change" and "admin" in str(e["group"]).lower():

@@ -56,7 +56,7 @@ class Defender:
             if verdict["decision"] == "none" and self.no_answer.setdefault(key, 0) < 1:
                 self.no_answer[key] += 1       # one more chance later, then it is up to a second sign
                 self.asked.pop(key, None)
-            if case and self._open(case) and verdict["decision"] == "act":
+            if case and self._open(case) and verdict["decision"] == "act" and not self.s["model_only_advises"]:
                 self._act(case, now, "haiku", cases)
         for c in unclear:
             if self._open(c) and self.asked.get(c.key, (0, 0))[0] < c.points:   # ask again only on new evidence
