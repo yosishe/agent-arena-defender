@@ -1,0 +1,31 @@
+{
+  "name": "example-speed",
+  "about": "Invented, to test the pipeline. Only stopping early counts: mistakes and downtime are free.",
+  "attacker_goal": "steal data from the servers (our guess)",
+  "scoring": {
+    "points_if_stopped_at_stage": [100, 60, 30, 10, 0],
+    "points_if_missed": 0,
+    "wrong_action": {"block_ip": 0, "isolate_host": 0, "disable_account": 0, "kill_process": 0},
+    "any_action": 0,
+    "downtime_per_tick": 0,
+    "never_below_zero": true
+  },
+  "actions": {
+    "block_ip": {"allowed": true, "delay_ticks": 1, "what_it_does": "blocks one outside address. Cheap, but wrong if it belongs to a customer, an employee at home or a backup"},
+    "isolate_host": {"allowed": true, "delay_ticks": 1, "what_it_does": "cuts one machine off the network. Costly, most of all on a server"},
+    "disable_account": {"allowed": true, "delay_ticks": 1, "what_it_does": "locks one person out of everything until someone restores the account"},
+    "kill_process": {"allowed": true, "delay_ticks": 1, "what_it_does": "stops one program everywhere. Employees may be using it"}
+  },
+  "network": {
+    "office_networks": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
+    "known_programs": ["chrome.exe", "outlook.exe", "excel.exe", "teams.exe"],
+    "never_touch": []
+  },
+  "log_kinds": ["auth", "conn", "proc", "transfer", "group_change"],
+  "can_record_ordinary_work": true,
+  "clock": {"tick_seconds": 2.0},
+  "haiku": {"answer_seconds": 4.0, "acts_on_innocent": 0.2, "misses_attack": 0.2},
+  "attackers": {"standard": 1, "slow": 1, "fast": 1, "adaptive": 1, "patient": 1},
+  "every_action_must_go_through_haiku": false,
+  "budget": {"usd_total": 100, "usd_per_attacker_game": 1.5, "usd_per_haiku_call": 0.0006}
+}
