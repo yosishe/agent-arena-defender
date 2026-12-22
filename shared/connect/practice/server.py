@@ -71,8 +71,10 @@ class Range:
     def status(self):
         s = self.sim
         if s.stopped or s.won or s.tick >= self.max_ticks:
-            from shared.arena.sim import STAGES, Result
-            r = Result(s.stopped, STAGES[s.stage_index], s.stage_index, s.tick, s.false_positives)
+            from shared.arena.sim import ROUND_TICKS, STAGES, Result
+            end = max(ROUND_TICKS, s.tick)
+            downtime = sum(end - since for since in s.innocent_down.values())
+            r = Result(s.stopped, STAGES[s.stage_index], s.stage_index, s.tick, s.false_positives, [], downtime)
             return {"state": "contained" if s.stopped else "breached", "score": r.score,
                     "score_no_penalty": r.score_no_penalty, "wrong_actions": s.false_positives}
         return {"state": "running"}
