@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from shared.arena.sim import Simulation
+from shared.arena.sim import ATTACKERS, Simulation
 from shared.defender.adapter import PracticeAdapter
 from shared.defender import rules
 
@@ -134,18 +134,22 @@ def main():
     p = argparse.ArgumentParser(description="Run the defender against the practice simulation")
     p.add_argument("--brain", choices=["rules", "haiku"], default="rules")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--adaptive", action="store_true", help="attacker changes IP when blocked")
+    p.add_argument("--adaptive", action="store_true", help="same as --attacker adaptive")
+    p.add_argument("--attacker", choices=ATTACKERS, help="attacker style (our guess)")
+    p.add_argument("--busy", action="store_true", help="busy office: normal activity that looks suspicious")
     p.add_argument("--prompt", default="v1")
     args = p.parse_args()
     if args.brain == "haiku" and not os.environ.get("ANTHROPIC_API_KEY"):
         raise SystemExit("Set ANTHROPIC_API_KEY in your shell first. Never write it into a file in this repo.")
     RUNS_DIR.mkdir(exist_ok=True)
     log_path = RUNS_DIR / f"run-{int(time.time())}-{args.brain}-s{args.seed}.jsonl"
-    sim = Simulation(seed=args.seed, adaptive=args.adaptive)
+    sim = Simulation(seed=args.seed, adaptive=args.adaptive, attacker=args.attacker,
+                     busy=args.busy, noise=3.0 if args.busy else 1.0)
     defender = Defender(PracticeAdapter(sim), brain=args.brain, prompt_version=args.prompt, log_path=log_path)
     result = sim.run(defender)
-    print(f"stopped={result.stopped} stage={result.stage_reached} ticks={result.ticks} "
-          f"false_positives={result.false_positives} score={result.score}")
+    print(f"attacker={sim.attacker} busy={args.busy} stopped={result.stopped} stage={result.stage_reached} "
+          f"ticks={result.ticks} wrong_actions={result.false_positives} "
+          f"score={result.score} score_no_penalty={result.score_no_penalty}")
     for a in result.actions:
         print(f"  tick {a['tick']}: {a['action']} {a['target']}")
     if args.brain == "haiku":

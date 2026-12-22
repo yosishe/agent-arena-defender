@@ -91,3 +91,77 @@ class FallbackTests(unittest.TestCase):
         d = Defender(PracticeAdapter(sim), brain="haiku")
         d._client = BrokenClient()
         self.assertTrue(sim.run(d).stopped)
+
+
+class HarderArenaTests(unittest.TestCase):
+    def test_every_attacker_wins_with_no_defender(self):
+        from shared.arena.sim import ATTACKERS
+        for attacker in ATTACKERS:
+            self.assertFalse(Simulation(seed=2, attacker=attacker).run(None).stopped, attacker)
+
+    def test_slow_attacker_stays_under_scan_threshold_in_one_window(self):
+        sim = Simulation(seed=1, attacker="slow")
+        for _ in range(6):
+            sim.step_once()
+        scans = [e for e in sim.events if e["kind"] == "conn" and e["src_ip"] == sim.attacker_ip]
+        self.assertLess(len({e["port"] for e in scans}), rules.SCAN_PORT_THRESHOLD)
+
+    def test_busy_office_makes_suspicious_looking_normal_events(self):
+        sim = Simulation(seed=0, busy=True)
+        for _ in range(30):
+            sim._benign(); sim._busy_office(); sim.tick += 1
+        self.assertTrue(rules.detect(sim.events))   # rules fire on activity that is not an attack
+
+    def test_blocking_the_backup_server_is_a_wrong_action(self):
+        from shared.arena.sim import BACKUP_IP
+        sim = Simulation(seed=1, busy=True)
+        sim.step_once()
+        sim.take_action("block_ip", BACKUP_IP)
+        self.assertEqual(sim.false_positives, 1)
+
+    def test_scores_with_and_without_penalty(self):
+        from shared.arena.sim import Result
+        r = Result(stopped=True, stage_reached="initial_access", stage_index=1, ticks=5, false_positives=2)
+        self.assertEqual(r.score_no_penalty, 80)
+        self.assertEqual(r.score, 60)
+
+
+class RealismTests(unittest.TestCase):
+    def test_action_waits_for_the_delay(self):
+        sim = Simulation(seed=1, delay=2)
+        sim.step_once()
+        r = sim.take_action("block_ip", sim.attacker_ip)
+        self.assertEqual(r["status"], "pending")
+        sim.step_once()
+        self.assertNotIn(sim.attacker_ip, sim.blocked_ips)
+        sim.step_once()
+        self.assertIn(sim.attacker_ip, sim.blocked_ips)
+
+    def test_cutting_off_every_workstation_scores_below_the_rules(self):
+        from shared.eval.run_eval import blind_isolate_all
+        blind, rules_ = [], []
+        for seed in range(4):
+            blind.append(Simulation(seed=seed, attacker="adaptive", busy=True, noise=3.0, delay=2).run(blind_isolate_all).score)
+            sim = Simulation(seed=seed, attacker="adaptive", busy=True, noise=3.0, delay=2)
+            rules_.append(sim.run(Defender(PracticeAdapter(sim), brain="rules")).score)
+        self.assertLess(sum(blind), sum(rules_))
+
+    def _inside(self):
+        sim = Simulation(seed=1)
+        while sim.stage_index < 2:
+            sim.step_once()
+        return sim
+
+    def test_isolating_the_host_alone_does_not_end_the_game(self):
+        sim = self._inside()
+        first = sim.foothold
+        sim.take_action("isolate_host", first)
+        self.assertFalse(sim.stopped)
+        self.assertNotEqual(sim.foothold, first)      # logged in again with the stolen password
+
+    def test_isolating_after_locking_the_stolen_account_contains_it(self):
+        sim = self._inside()
+        sim.take_action("disable_account", sim.victim_user)
+        self.assertFalse(sim.stopped)                 # its open session still works
+        sim.take_action("isolate_host", sim.foothold)
+        self.assertTrue(sim.stopped)
