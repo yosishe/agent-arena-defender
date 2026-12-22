@@ -22,7 +22,7 @@ import pipeline
 from case_file import CaseFile
 from defender import Defender
 
-C = ch.load("default")
+C = {**ch.load("default"), "who_may_act": "code_and_haiku"}
 S = ch.settings_for(C)
 STRANGER = "203.0.113.5"
 
@@ -321,6 +321,11 @@ class HaikuTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_by_default_only_haiku_may_act(self):
+        self.assertEqual(ch.load("default")["who_may_act"], "haiku_only")
+        self.assertEqual(ch.load_settings("default")["who_may_act"], "haiku_only")
+        self.assertEqual(ch.code_alone(ch.load_settings("default"))["who_may_act"], "code_and_haiku")
+
     def test_every_challenge_file_is_complete(self):
         for folder in ch.FOLDER.iterdir():
             ch.load(folder.name)

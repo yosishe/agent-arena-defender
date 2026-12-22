@@ -155,12 +155,14 @@ def cost(answers):
 
 
 class HaikuJudge:
-    def __init__(self, client, challenge, effort="low", forced=False, max_usd=1.0, workers=3):
+    def __init__(self, client, challenge, effort="low", forced=False, max_usd=1.0):
         self.client, self.effort, self.forced, self.max_usd = client, effort, forced, max_usd
         self.system = system_prompt(challenge)
         self.meaning = {a: v["what_it_does"] for a, v in challenge["actions"].items()}
-        self.pool = ThreadPoolExecutor(max_workers=workers)
-        self.workers, self.waiting, self.answers = workers, [], []
+        alone = challenge["who_may_act"] == "haiku_only"      # no code behind it, so more at once and a short pause
+        self.workers, self.pause = (8, 2) if alone else (3, 15)
+        self.pool = ThreadPoolExecutor(max_workers=self.workers)
+        self.waiting, self.answers = [], []
         self.asked = {}                           # future -> the question, kept so real cases can become an exam
         self.failures, self.rest_until = 0, 0.0
 
@@ -183,8 +185,8 @@ class HaikuJudge:
         for _, answer in ready:
             self.answers.append(answer)
             self.failures = self.failures + 1 if answer["decision"] == "none" else 0
-        if self.failures >= 3:                    # the model is down: stop asking for a while, code is enough
-            self.failures, self.rest_until = 0, time.monotonic() + 15
+        if self.failures >= 3:                    # the model is down: stop asking for a while
+            self.failures, self.rest_until = 0, time.monotonic() + self.pause
         return ready
 
     def as_exam(self):
@@ -225,7 +227,9 @@ class StandInJudge:
     """Stands in for Haiku in free tests. It knows the truth and errs at rates we choose, so it
     shows what the structure around the model is worth, and nothing about Haiku.
     rates = (how often it acts on something innocent, how often it waits on a real attack),
-    or a dict with such a pair for each action."""
+    or a dict with such a pair for each action. Those rates are for unclear cases. When Haiku decides the clear
+    ones too, the real one approves nearly all of them, right or wrong (EXPERIMENTS.md, round 4), so this one does."""
+    APPROVES_CLEAR = 0.95
 
     def __init__(self, sim, rates, ticks):
         self.sim, self.rates, self.ticks = sim, rates, ticks
@@ -237,7 +241,8 @@ class StandInJudge:
         case = question["case"]
         right = arenas.is_right(self.sim, case.action, case.target)
         rates = self.rates[case.action] if isinstance(self.rates, dict) else self.rates
-        act = right != (self.rng.random() < rates[1 if right else 0])
+        luck = self.rng.random()
+        act = luck < self.APPROVES_CLEAR if question["clear"] else right != (luck < rates[1 if right else 0])
         self.waiting.append((question["now"] + self.ticks, case.key, {"decision": "act" if act else "wait"}))
         return True
 

@@ -70,7 +70,10 @@ def play(make, make_defender, challenge, recorded=True):
 
 
 def ours(settings, challenge, rates=None, model_ticks=None):
-    """rates=None: code only. Otherwise a stand-in judge with these two error rates."""
+    """rates=None: code only, also where only Haiku may act. Otherwise a stand-in judge with these error rates."""
+    if rates is None:
+        settings = ch.code_alone(settings)
+
     def make(adapter, sim, recording):
         judge = None
         if rates is not None:
@@ -144,7 +147,7 @@ def main():
         from heldout.arenas import HOLDOUT2 as HOLDOUT
         kinds = list(HOLDOUT)
     challenge = ch.load(args.challenge)
-    print(f"challenge={args.challenge}, games={group}, a model answer takes {ch.model_ticks(challenge)} ticks. "
+    print(f"challenge={args.challenge}, games={group}, {challenge['who_may_act']}, a model answer takes {ch.model_ticks(challenge)} ticks. "
           "Errs 2% / 20% = acts on 2% of the innocent cases, misses 20% of the attacks")
     jobs = [(name, kind, args.challenge, group) for name in ROWS for kind in kinds]
     with Pool() as pool:

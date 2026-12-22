@@ -133,7 +133,7 @@ def cmd_tune(args):
         if statistics.mean(after) < statistics.mean(before) + MIN_GAIN:
             chosen = {}
             print("The picked settings did not hold up on new games, so the defaults stay.")
-        print("\nWhat Haiku adds here, in points, by how long an answer takes and how often it acts on something innocent:")
+        print("\nWith Haiku, compared with code alone, in points, by how long an answer takes and how often it acts on something innocent:")
         waits, errors = (1, 2, 3, 6), (0.02, 0.1, 0.3)
         jobs = [(chosen, c, None, None)] + [(chosen, c, (e, 0.2), w) for e in errors for w in waits]
         alone, *rest = pool.map(_with_model, jobs)
@@ -334,7 +334,7 @@ def cmd_games(args):
     need_key(args)
     if args.who:
         c["who_may_act"] = args.who
-    settings, code = (st.make(**{**ch.load_settings(args.challenge), "who_may_act": who}) for who in (c["who_may_act"], "code_and_haiku"))
+    settings, code = (f(ch.load_settings(args.challenge)) for f in (lambda s: {**s, "who_may_act": c["who_may_act"]}, ch.code_alone))
     if args.ask:
         settings["ask_model_at"] = {a: 1 if a in args.ask or "all" in args.ask else 99 for a in settings["ask_model_at"]}
     ticks = args.answer_ticks or ch.model_ticks(c)
@@ -386,17 +386,20 @@ def cmd_games(args):
 
 # ---------- play and live ----------
 def make_judge(args, c):
+    alone = c["who_may_act"] == "haiku_only"
+    if args.brain != "haiku" and alone and args.command == "live":
+        raise SystemExit('This challenge says "who_may_act": "haiku_only", so use --brain haiku.')
     if args.brain == "code":
-        if c["who_may_act"] == "haiku_only":
-            raise SystemExit('This challenge says "who_may_act": "haiku_only", so use --brain haiku.')
         return None
     need_key(args)
-    client = FakeClient(args.fake) if args.fake else real_client(args)
-    return haiku.HaikuJudge(client, c, args.effort, args.forced, args.max_usd)
+    client = FakeClient(args.fake) if args.fake else real_client(args, 8 if alone and args.via == "api" else 15)
+    return haiku.HaikuJudge(client, c, args.effort, args.forced, args.max_usd or (2.0 if alone else 0.25))
 
 
 def settings_of(args):
     s = ch.load_settings(args.challenge)
+    if args.brain != "haiku":                # in `play` only. `live` refuses this under haiku_only
+        s = ch.code_alone(s)
     if args.brain == "advice":               # ask about everything unclear, act on nothing it says: free practice for the prompt
         s["ask_model_at"], s["model_only_advises"] = dict.fromkeys(s["ask_model_at"], 1), True
     return s
@@ -546,9 +549,9 @@ def main():
         q.add_argument("--fake", choices=["ok", "slow", "refusal", "max_tokens"], help="no key, no cost: a pretend model")
     for name in ("play", "live"):
         q = parsers[name]
-        q.add_argument("--brain", choices=["code", "haiku", "advice"], default="code",
+        q.add_argument("--brain", choices=["code", "haiku", "advice"], default="code" if name == "play" else "haiku",
                        help="advice: Haiku is asked about every unclear case, and its answers are written down but not acted on")
-        q.add_argument("--max-usd", type=float, default=0.25, help="stop asking Haiku after this much, per game")
+        q.add_argument("--max-usd", type=float, help="stop asking Haiku after this much, per game (0.25, or 2 when nothing happens without it)")
     m = parsers["measure"]
     m.add_argument("--calls", type=int, default=20, help="0 = the whole group")
     m.add_argument("--group", default="tune", choices=["tune", "check", "lies"])

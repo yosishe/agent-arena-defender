@@ -60,6 +60,11 @@ def check(c):
     return out
 
 
+def code_alone(settings):
+    """The same settings with code acting by itself: a yardstick in practice, not allowed under haiku_only."""
+    return st.make(**{**settings, "who_may_act": "code_and_haiku"})
+
+
 def settings_for(c, changes=None):
     """The agent's settings under this challenge: defaults, then the challenge's facts, then the given changes."""
     return st.make(**{**c["network"], "who_may_act": c["who_may_act"], **(changes or {})})
