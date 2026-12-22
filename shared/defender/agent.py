@@ -175,6 +175,7 @@ def main():
     p.add_argument("--adaptive", action="store_true", help="same as --attacker adaptive")
     p.add_argument("--attacker", choices=ATTACKERS, help="attacker style (our guess)")
     p.add_argument("--busy", action="store_true", help="busy office: normal activity that looks suspicious")
+    p.add_argument("--delay", type=int, default=2, help="ticks between asking for an action and its effect")
     p.add_argument("--prompt", default="v2")
     p.add_argument("--debrief", action="store_true", help="print a plain-Hebrew debrief after the run")
     args = p.parse_args()
@@ -183,7 +184,7 @@ def main():
     RUNS_DIR.mkdir(exist_ok=True)
     log_path = RUNS_DIR / f"run-{int(time.time())}-{args.brain}-s{args.seed}.jsonl"
     sim = Simulation(seed=args.seed, adaptive=args.adaptive, attacker=args.attacker,
-                     busy=args.busy, noise=3.0 if args.busy else 1.0)
+                     busy=args.busy, noise=3.0 if args.busy else 1.0, delay=args.delay)
     defender = Defender(PracticeAdapter(sim), brain=args.brain, prompt_version=args.prompt, log_path=log_path)
     result = sim.run(defender)
     record = {"result": {**result.__dict__, "score": result.score, "score_no_penalty": result.score_no_penalty},
