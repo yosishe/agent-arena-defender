@@ -13,6 +13,16 @@ Four attacker styles (all our guesses):
 A "busy" office adds normal activity that looks suspicious: an employee who
 forgot a password, an IT scanner, a nightly backup, new software, and an IT
 admin changing group membership. Acting on these counts as a wrong action.
+
+Three rules make it closer to a real defence (also our guesses):
+  delay     an action takes effect only `delay` ticks after the agent asks for it,
+            standing for the time the agent spends thinking
+  downtime  every tick that an innocent host, account or address stays cut off
+            costs points, until the round ends, so cutting off everything is not free
+  footholds one right action does not end the game. Once inside, the attacker holds
+            hosts and a stolen password. It is contained only when it has lost them
+            all; isolate its host while the password still works and it logs in again
+            from another workstation
 """
 import random
 from dataclasses import dataclass, field
@@ -24,6 +34,7 @@ ACTIONS = ["block_ip", "isolate_host", "disable_account", "kill_process"]
 ATTACKERS = ["standard", "slow", "fast", "adaptive"]
 
 HOSTS = ["ws-01", "ws-02", "ws-03", "srv-files", "srv-db"]
+WORKSTATIONS = HOSTS[:3]
 USERS = ["dana", "omer", "noa"]
 OFFICE_IPS = ["10.0.0.11", "10.0.0.12", "10.0.0.13"]
 IT_SCANNER_IP = "10.0.0.50"
@@ -34,6 +45,9 @@ IT_ADMIN = "it-admin"
 
 PACE = {"standard": 1, "slow": 3, "fast": 1, "adaptive": 1}       # ticks between attacker steps
 STEPS_PER_TICK = {"standard": 1, "slow": 1, "fast": 2, "adaptive": 1}
+ROUND_TICKS = 60          # downtime is counted until here, even if the round ends sooner
+DOWNTIME_COST = 0.25      # points per tick for each innocent host, account or address cut off
+WRONG_ACTION_COST = 10
 
 
 @dataclass
@@ -44,18 +58,20 @@ class Result:
     ticks: int
     false_positives: int
     actions: list = field(default_factory=list)
+    downtime: int = 0     # innocent-thing-ticks of downtime, up to ROUND_TICKS
 
     @property
     def base_score(self) -> int:
-        """Our own guess: 100 for stopping in the first stage, 20 less for each later stage, 0 if missed."""
+        """Our own guess: 100 for containing in the first stage, 20 less for each later stage, 0 if missed."""
         if not self.stopped:
             return 0
         return round(100 * (len(STAGES) - self.stage_index) / len(STAGES))
 
     @property
     def score(self) -> int:
-        """With a penalty of 10 for each wrong action. Whether the real arena has one is unknown."""
-        return max(0, self.base_score - 10 * self.false_positives)
+        """With costs for wrong actions and for downtime. Whether the real arena has them is unknown."""
+        return max(0, round(self.base_score - WRONG_ACTION_COST * self.false_positives
+                            - DOWNTIME_COST * self.downtime))
 
     @property
     def score_no_penalty(self) -> int:
@@ -64,7 +80,7 @@ class Result:
 
 class Simulation:
     def __init__(self, seed: int = 0, adaptive: bool = False, noise: float = 1.0,
-                 attacker: str = None, busy: bool = False):
+                 attacker: str = None, busy: bool = False, delay: int = 0):
         self.rng = random.Random(seed)
         self.attacker = attacker or ("adaptive" if adaptive else "standard")
         if self.attacker not in ATTACKERS:
@@ -72,21 +88,26 @@ class Simulation:
         self.adaptive = self.attacker == "adaptive"
         self.noise = noise
         self.busy = busy
+        self.delay = delay
         self.tick = 0
         self.events = []
         self.blocked_ips = set()
         self.isolated_hosts = set()
         self.disabled_accounts = set()
         self.actions = []
+        self.pending = []          # (due_tick, action, target)
         self.false_positives = 0
+        self.innocent_down = {}    # thing -> tick it was cut off
         # attacker state
         self.attacker_ip = self._new_ip()
         self.exfil_ip = self._new_ip()
         self.attacker_ips = {self.attacker_ip, self.exfil_ip}   # every address the attacker ever used
         self.victim_user = self.rng.choice(USERS)
-        self.foothold = self.rng.choice(HOSTS[:3])
+        self.foothold = self.rng.choice(WORKSTATIONS)
         self.lateral_target = "srv-files" if self.rng.random() < 0.5 else "srv-db"
         self.malware = self.rng.choice(["svc_update.exe", "winhlp.ps1", "sysmon_x.bin"])
+        self.compromised_hosts = set()
+        self.stolen_accounts = set()
         self.stage_index = 0
         self.step = 0
         self.stopped = False
@@ -114,27 +135,24 @@ class Simulation:
         if action not in ACTIONS:
             return {"ok": False, "error": f"unknown action {action}"}
         self.actions.append({"tick": self.tick, "action": action, "target": target})
-        if action == "block_ip":
-            self.blocked_ips.add(target)
-            harmful = target not in self.attacker_ips
-        elif action == "isolate_host":
-            self.isolated_hosts.add(target)
-            harmful = target not in self._attacker_hosts()
-        elif action == "disable_account":
-            self.disabled_accounts.add(target)
-            harmful = target != self.victim_user or self.stage_index < 1
-        else:  # kill_process
-            harmful = target != self.malware
-        if harmful:
-            self.false_positives += 1
-        self._check_contained(action, target)
-        return {"ok": True, "action": action, "target": target}
+        if self.delay:
+            self.pending.append((self.tick + self.delay, action, target))
+            return {"ok": True, "action": action, "target": target, "status": "pending",
+                    "applies_at": self.tick + self.delay}
+        self._apply(action, target)
+        return {"ok": True, "action": action, "target": target, "status": "done"}
 
     def step_once(self):
-        """Advance one tick: normal traffic plus the attacker's steps for this tick."""
+        """Advance one tick: due actions take effect, then normal traffic and the attacker's steps."""
         if self.stopped or self.won:
             return
         self.tick += 1
+        due = [p for p in self.pending if p[0] <= self.tick]
+        self.pending = [p for p in self.pending if p[0] > self.tick]
+        for _, action, target in due:
+            self._apply(action, target)
+        if self.stopped:
+            return
         self._benign()
         if self.busy:
             self._busy_office()
@@ -148,20 +166,74 @@ class Simulation:
             self.step_once()
             if defender is not None and not (self.stopped or self.won):
                 defender(self)
+        end = max(ROUND_TICKS, self.tick)
+        downtime = sum(end - since for since in self.innocent_down.values())
         return Result(self.stopped, STAGES[min(self.stage_index, len(STAGES) - 1)],
-                      self.stage_index, self.tick, self.false_positives, list(self.actions))
+                      self.stage_index, self.tick, self.false_positives, list(self.actions), downtime)
+
+    # ---------- actions ----------
+    def _apply(self, action, target):
+        inside = self.stage_index >= 2 or (self.stage_index == 1 and self.compromised_hosts)
+        if action == "block_ip":
+            self.blocked_ips.add(target)
+            harmful = target not in self.attacker_ips
+            if harmful and (target.startswith("10.") or target == BACKUP_IP):
+                self.innocent_down.setdefault(f"ip:{target}", self.tick)
+        elif action == "isolate_host":
+            self.isolated_hosts.add(target)
+            harmful = target not in self.compromised_hosts
+            if harmful:
+                self.innocent_down.setdefault(f"host:{target}", self.tick)
+        elif action == "disable_account":
+            self.disabled_accounts.add(target)
+            harmful = target != self.victim_user or self.stage_index < 1
+            if harmful:
+                self.innocent_down.setdefault(f"account:{target}", self.tick)
+        else:  # kill_process
+            harmful = target != self.malware
+        if harmful:
+            self.false_positives += 1
+        self._effect(action, target, inside)
+
+    def _effect(self, action, target, inside):
+        stage = STAGES[self.stage_index]
+        if not inside:
+            # still outside: cutting the door is enough
+            if action == "block_ip" and target == self.attacker_ip and not self.adaptive:
+                self.stopped = True
+            if action == "disable_account" and target == self.victim_user and self.stage_index >= 1:
+                self.stopped = True
+            return
+        if action == "disable_account" and target in self.stolen_accounts:
+            self.stolen_accounts.discard(target)      # its open sessions keep working
+        if action == "isolate_host" and target in self.compromised_hosts:
+            self.compromised_hosts.discard(target)
+        if action == "kill_process" and target == self.malware and stage == "privilege_escalation":
+            self.step = 0                             # must start the escalation again
+        if action == "block_ip" and target == self.exfil_ip and stage == "exfiltration" and not self.adaptive:
+            self.stopped = True                       # no way left to send the data out
+            return
+        if not self.compromised_hosts:
+            self._try_reenter()
+
+    def _try_reenter(self):
+        """Lost every host. With a password that still works, log in again from another workstation."""
+        usable = [u for u in self.stolen_accounts if u not in self.disabled_accounts]
+        free = [h for h in WORKSTATIONS if h not in self.isolated_hosts]
+        if self.attacker_ip in self.blocked_ips and self.adaptive:
+            self.attacker_ip = self._new_ip()
+            self.attacker_ips.add(self.attacker_ip)
+        if not usable or not free or self.attacker_ip in self.blocked_ips:
+            self.stopped = True
+            return
+        host = self.rng.choice(free)
+        self._log("auth", user=usable[0], host=host, src_ip=self.attacker_ip, success=True)
+        self.compromised_hosts.add(host)
+        self.foothold = host
 
     # ---------- internals ----------
     def _new_ip(self):
         return f"203.0.113.{self.rng.randint(2, 250)}"
-
-    def _attacker_hosts(self):
-        hosts = set()
-        if self.stage_index >= 1:
-            hosts.add(self.foothold)
-        if self.stage_index >= 3 and self.step >= 2 or self.stage_index >= 4:
-            hosts.add(self.lateral_target)
-        return hosts
 
     def _log(self, kind, **kw):
         self.events.append({"tick": self.tick, "kind": kind, **kw})
@@ -188,7 +260,7 @@ class Simulation:
             return
         kind = self.rng.choice(["forgot_password", "it_scan", "backup", "new_software", "admin_change"])
         user = self.rng.choice(USERS)
-        host = self.rng.choice(HOSTS[:3])
+        host = self.rng.choice(WORKSTATIONS)
         if kind == "forgot_password":
             ip = self.rng.choice(OFFICE_IPS)
             for _ in range(self.rng.randint(3, 5)):
@@ -222,6 +294,7 @@ class Simulation:
             self.timeline.append((self.tick, stage))
         if stage in ("recon", "initial_access") and self._blocked_source():
             return
+        here = self.foothold
         if stage == "recon":
             for _ in range(2 if slow else 5):
                 self._log("conn", src_ip=self.attacker_ip, dst_host=self.rng.choice(HOSTS),
@@ -230,29 +303,41 @@ class Simulation:
             if self.victim_user in self.disabled_accounts:
                 self.stopped = True
                 return
+            if here in self.isolated_hosts:          # the door it was trying is cut off: try another
+                free = [h for h in WORKSTATIONS if h not in self.isolated_hosts]
+                if not free:
+                    self.stopped = True
+                    return
+                self.foothold = here = self.rng.choice(free)
             last = self.step == STEPS_PER_STAGE[stage] - 1
             tries = 1 if slow else 4
             for i in range(tries):
-                self._log("auth", user=self.victim_user, host=self.foothold, src_ip=self.attacker_ip,
+                self._log("auth", user=self.victim_user, host=here, src_ip=self.attacker_ip,
                           success=last and i == tries - 1)
+            if last:
+                self.compromised_hosts.add(here)
+                self.stolen_accounts.add(self.victim_user)
         elif stage == "privilege_escalation":
-            self._log("proc", host=self.foothold, user=self.victim_user, name=self.malware)
+            self._log("proc", host=here, user=self.victim_user, name=self.malware)
             if self.step == STEPS_PER_STAGE[stage] - 1:
-                self._log("group_change", user=self.victim_user, group="Administrators", host=self.foothold)
+                self._log("group_change", user=self.victim_user, group="Administrators", host=here)
         elif stage == "lateral_movement":
-            targets = [h for h in HOSTS if h != self.foothold]
+            targets = [h for h in HOSTS if h != here]
             if slow:
                 targets = [self.lateral_target] if self.step == 0 else self.rng.sample(targets, 1)
             for h in targets:
-                self._log("conn", src_ip=f"host:{self.foothold}", dst_host=h, port=445)
+                self._log("conn", src_ip=f"host:{here}", dst_host=h, port=445)
             self._log("auth", user=self.victim_user, host=self.lateral_target,
-                      src_ip=f"host:{self.foothold}", success=True)
+                      src_ip=f"host:{here}", success=True)
+            if self.step == STEPS_PER_STAGE[stage] - 1 and self.lateral_target not in self.isolated_hosts:
+                self.compromised_hosts.add(self.lateral_target)
         elif stage == "exfiltration":
             if self.adaptive and self.exfil_ip in self.blocked_ips:
                 self.exfil_ip = self._new_ip()      # sends the data somewhere else
                 self.attacker_ips.add(self.exfil_ip)
+            source = self.lateral_target if self.lateral_target in self.compromised_hosts else here
             size = self.rng.randint(5_000_000, 15_000_000) if slow else self.rng.randint(50_000_000, 200_000_000)
-            self._log("transfer", host=self.lateral_target, dst_ip=self.exfil_ip, bytes=size)
+            self._log("transfer", host=source, dst_ip=self.exfil_ip, bytes=size)
         self.step += 1
         if self.step >= STEPS_PER_STAGE[stage]:
             self.step = 0
@@ -260,17 +345,3 @@ class Simulation:
             if self.stage_index >= len(STAGES):
                 self.stage_index = len(STAGES) - 1
                 self.won = True
-
-    def _check_contained(self, action, target):
-        stage = STAGES[self.stage_index]
-        if stage in ("recon", "initial_access") and action == "block_ip" and target == self.attacker_ip:
-            if not self.adaptive:
-                self.stopped = True
-        if action == "disable_account" and target == self.victim_user and self.stage_index >= 1:
-            self.stopped = True
-        if action == "kill_process" and target == self.malware and stage == "privilege_escalation":
-            self.stopped = True
-        if action == "isolate_host" and target in self._attacker_hosts():
-            self.stopped = True
-        if action == "block_ip" and target == self.exfil_ip and stage == "exfiltration" and not self.adaptive:
-            self.stopped = True

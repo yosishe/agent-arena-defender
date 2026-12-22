@@ -187,3 +187,43 @@ class DebriefTests(unittest.TestCase):
         record = self._record()
         record["truth"] = None
         self.assertIn("בזירה האמיתית אין לנו את האמת", debrief(record))
+
+class RealismTests(unittest.TestCase):
+    def test_action_waits_for_the_delay(self):
+        sim = Simulation(seed=1, delay=2)
+        sim.step_once()
+        r = sim.take_action("block_ip", sim.attacker_ip)
+        self.assertEqual(r["status"], "pending")
+        sim.step_once()
+        self.assertNotIn(sim.attacker_ip, sim.blocked_ips)
+        sim.step_once()
+        self.assertIn(sim.attacker_ip, sim.blocked_ips)
+
+    def test_cutting_off_every_workstation_scores_below_the_rules(self):
+        from shared.eval.run_eval import blind_isolate_all
+        blind, rules_ = [], []
+        for seed in range(4):
+            blind.append(Simulation(seed=seed, attacker="adaptive", busy=True, noise=3.0, delay=2).run(blind_isolate_all).score)
+            sim = Simulation(seed=seed, attacker="adaptive", busy=True, noise=3.0, delay=2)
+            rules_.append(sim.run(Defender(PracticeAdapter(sim), brain="rules")).score)
+        self.assertLess(sum(blind), sum(rules_))
+
+    def _inside(self):
+        sim = Simulation(seed=1)
+        while sim.stage_index < 2:
+            sim.step_once()
+        return sim
+
+    def test_isolating_the_host_alone_does_not_end_the_game(self):
+        sim = self._inside()
+        first = sim.foothold
+        sim.take_action("isolate_host", first)
+        self.assertFalse(sim.stopped)
+        self.assertNotEqual(sim.foothold, first)      # logged in again with the stolen password
+
+    def test_isolating_after_locking_the_stolen_account_contains_it(self):
+        sim = self._inside()
+        sim.take_action("disable_account", sim.victim_user)
+        self.assertFalse(sim.stopped)                 # its open session still works
+        sim.take_action("isolate_host", sim.foothold)
+        self.assertTrue(sim.stopped)
