@@ -60,8 +60,9 @@ def cmd_check(args):
     print(f"- Allowed actions: {', '.join(allowed)}. Evidence: {', '.join(c['log_kinds'])}.")
     print(f"- Money: about {int(b['usd_total'] / (b['usd_per_attacker_game'] + 10 * b['usd_per_haiku_call']))} games, "
           "almost all of it spent by the attacker.")
-    if c["every_action_must_go_through_haiku"]:
-        print("- Clear cases also go to Haiku first. Code acts only if no answer came in time.")
+    print({"code_and_haiku": "- Code acts by itself on clear cases. Haiku decides the unclear ones.",
+           "haiku_first": "- Haiku decides every case. Code acts on a clear one only if no answer came in time.",
+           "haiku_only": "- Nothing happens without Haiku. If it is down, nobody defends."}[c["who_may_act"]])
 
 
 # ---------- tune ----------
@@ -71,7 +72,7 @@ def _score(job):
     changes, challenge, seeds = job
     s = ch.settings_for(challenge, changes)
     return [bench.overall(bench.run(bench.ours(s, challenge, error), challenge, seeds=seeds), challenge)
-            for error in (None, rates(challenge))]
+            for error in ((rates(challenge),) * 2 if challenge["who_may_act"] == "haiku_only" else (None, rates(challenge)))]
 
 
 def rates(c):
@@ -264,6 +265,8 @@ def cmd_measure(args):
 # ---------- play and live ----------
 def make_judge(args, c):
     if args.brain == "code":
+        if c["who_may_act"] == "haiku_only":
+            raise SystemExit('This challenge says "who_may_act": "haiku_only", so use --brain haiku.')
         return None
     need_key(args)
     client = FakeClient(args.fake) if args.fake else haiku.make_client(args.timeout)

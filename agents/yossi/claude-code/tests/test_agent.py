@@ -194,11 +194,25 @@ class DefenderTests(unittest.TestCase):
     def test_when_everything_must_go_through_haiku_code_still_acts_after_the_deadline(self):
         a, j = FakeAdapter(), ListJudge()
         a.events = self.two_signs()
-        self.run_turn(a, j, ch.settings_for({**C, "every_action_must_go_through_haiku": True}), turns=1)
+        self.run_turn(a, j, ch.settings_for({**C, "who_may_act": "haiku_first"}), turns=1)
         self.assertEqual(a.sent, [])
         a.tick = 0
-        self.run_turn(a, j, ch.settings_for({**C, "every_action_must_go_through_haiku": True}), turns=6)
+        self.run_turn(a, j, ch.settings_for({**C, "who_may_act": "haiku_first"}), turns=6)
         self.assertIn(("disable_account", "dana"), a.sent)
+
+    def test_haiku_only_never_acts_without_haiku_and_keeps_asking(self):
+        s = ch.settings_for({**C, "who_may_act": "haiku_only"})
+        for decision, sent in (("none", False), ("wait", False), ("act", True)):
+            a, j = FakeAdapter(), ListJudge(decision)
+            a.events = self.two_signs()
+            self.run_turn(a, j, s, turns=6)
+            self.assertEqual(("disable_account", "dana") in a.sent, sent, decision)
+            if decision == "none":
+                self.assertGreater(len(j.questions), 3)
+        a = FakeAdapter()
+        a.events = self.two_signs()
+        self.run_turn(a, None, s, turns=6)
+        self.assertEqual(a.sent, [])
 
 
 class HaikuTests(unittest.TestCase):

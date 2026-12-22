@@ -26,6 +26,6 @@
   "clock": {"tick_seconds": 2.0},
   "haiku": {"answer_seconds": 4.0, "acts_on_innocent": 0.2, "misses_attack": 0.2},
   "attackers": {"standard": 1, "slow": 1, "fast": 1, "adaptive": 1, "patient": 1},
-  "every_action_must_go_through_haiku": false,
+  "who_may_act": "code_and_haiku",
   "budget": {"usd_total": 100, "usd_per_attacker_game": 1.5, "usd_per_haiku_call": 0.0006}
 }

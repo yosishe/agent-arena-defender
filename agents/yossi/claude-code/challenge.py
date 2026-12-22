@@ -7,6 +7,7 @@ from pathlib import Path
 import settings as st
 
 FOLDER = Path(__file__).resolve().parent / "challenges"
+WHO = ("code_and_haiku", "haiku_first", "haiku_only")      # who may act, explained in settings.py
 STAGES = 5          # recon, first entry, administrator rights, spreading, data out
 
 
@@ -50,6 +51,8 @@ def check(c):
         out.append(f"log_kinds may hold only {base['log_kinds']}")
     if not out and not sum(c["attackers"].values()):
         out.append("attackers: at least one weight must be above zero")
+    if not out and c["who_may_act"] not in WHO:
+        out.append(f"who_may_act should be one of {', '.join(WHO)}")
     if not out and not any(a["allowed"] for a in c["actions"].values()):
         out.append("no action is allowed")
     return out
@@ -57,7 +60,7 @@ def check(c):
 
 def settings_for(c, changes=None):
     """The agent's settings under this challenge: defaults, then the challenge's facts, then the given changes."""
-    return st.make(**{**c["network"], "clear_cases_to_model": c["every_action_must_go_through_haiku"], **(changes or {})})
+    return st.make(**{**c["network"], "who_may_act": c["who_may_act"], **(changes or {})})
 
 
 def load_settings(name):

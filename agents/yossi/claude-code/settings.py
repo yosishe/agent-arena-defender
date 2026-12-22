@@ -13,9 +13,12 @@ DEFAULTS = {
     "ask_model_at": {"block_ip": 1, "disable_account": 1, "isolate_host": 1, "kill_process": 1},
     "max_actions_per_tick": 3,
     "max_isolations": 99,
-    "clear_cases_to_model": False,   # True only if the organizers insist that every action goes through Haiku
+    # code_and_haiku: code acts at once on clear cases, Haiku decides the unclear ones.
+    # haiku_first:    Haiku decides everything, and code acts on a clear case only if no answer came in time.
+    # haiku_only:     no action without Haiku. For organizers who insist on it.
+    "who_may_act": "code_and_haiku",
     "model_only_advises": False,     # True: Haiku's answers are written down, and only code acts
-    "clear_deadline_ticks": 3,       # and then code still acts if no answer came by this time
+    "clear_deadline_ticks": 3,       # haiku_first: how long code waits for an answer
     "big_transfer_bytes": 20_000_000,
     # These three are facts about the network. They come from challenge.json.
     "office_networks": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],

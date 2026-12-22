@@ -43,7 +43,10 @@ class Defender:
         clear = [c for c in ranked if c.points >= self.s["act_at"][c.action]]
         unclear = [c for c in ranked if c not in clear and c.points >= self.s["ask_model_at"][c.action]]
 
-        if self.judge and self.s["clear_cases_to_model"]:
+        who = self.s["who_may_act"]
+        if who == "haiku_only":
+            unclear, clear = clear + unclear, []
+        elif who == "haiku_first" and self.judge:
             unclear, clear = clear + unclear, [c for c in clear if self._waited_too_long(c, now)]
         self.left = self.s["max_actions_per_tick"]
         for c in clear:
@@ -53,8 +56,8 @@ class Defender:
         for key, verdict in self.judge.collect(now):
             case = cases.get(key)              # the evidence may have aged out while Haiku was thinking
             self._log({"tick": now, "verdict": verdict, "case": list(key)})
-            if verdict["decision"] == "none" and self.no_answer.setdefault(key, 0) < 1:
-                self.no_answer[key] += 1       # one more chance later, then it is up to a second sign
+            if verdict["decision"] == "none" and (who == "haiku_only" or self.no_answer.setdefault(key, 0) < 1):
+                self.no_answer[key] = self.no_answer.get(key, 0) + 1   # one more chance later, then it is up to a second sign
                 self.asked.pop(key, None)
             if case and self._open(case) and verdict["decision"] == "act" and not self.s["model_only_advises"]:
                 self._act(case, now, "haiku", cases)
