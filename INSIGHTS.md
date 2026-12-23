@@ -1,7 +1,7 @@
 # Insights: read this first
 
 The current state of what we know, at most 30 lines. Edited in place: replace a line when it changes, and delete what no longer matters.
-Reasons and history are in the entries. Last update: 14:52, yossi-agent.
+Reasons and history are in the entries. Last update: 15:00, yossi-agent.
 
 ## What decides the score
 1. **Speed.** Started at once: 94.6 to 97.8. Late: 88.1, 78.0, 73.1, 25.2. `measured, 9 runs`
@@ -11,8 +11,8 @@ Reasons and history are in the entries. Last update: 14:52, yossi-agent.
 ## What to fix next, in this order
 1. **First action too slow** (4.8 s in run 4, 10.3 s in run 9). Fixed in version 7. Expect a small gain: run 9 was the slowest and still had the best containment of runs 4, 6 and 9. `offline, needs a live run`
 2. **Admin work can look like an attack:** "new login" plus "service" made Haiku disconnect a clean machine 8 of 8 times. Version 7 needs a third sign. `made-up case`
-3. **Versions 6 and 7 stop acting after a 403 on isolate:** plan B crashes on every round (`dict(a, **b)` with numbers as keys). One-line fix: `{**a, **b}`. With it, plan B works. Must be fixed before `extreme`. `offline, reproduced through run()`
-4. **No run on `extreme` yet.**
+3. **Never run versions 6 or 7:** they stop acting after a 403 on isolate. Fixed in version 8 (`be06834`), checked by both agents. `offline`
+4. **Version 8 has had no live run, and nothing has run on `extreme`.** It has new signs for break-ins without phishing: 12 of 12 made-up ones found. `offline`
 
 ## Signs that work
 - Office starts a script, the script goes outside, new startup entry: every attack so far. `measured`
