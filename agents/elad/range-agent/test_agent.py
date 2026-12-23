@@ -793,6 +793,47 @@ class TestServerRuleAndMovement(unittest.TestCase):
         self.assertIn("planted_library", d.cases["PC2"].signs)
 
 
+class TestHarmlessWorkAndTracedMoves(unittest.TestCase):
+    WSM = "C:\\Windows\\System32\\wsmprovhost.exe"
+    PROG = "C:\\ProgramData\\Vendor\\s.exe"
+
+    def remote_shell(self, source_ip, extra=(), target="pc-two"):
+        d, r = make_defender(answer={"options": [1]})
+        d.feed("sysmon", list(extra))
+        d.feed("eventlog", [{"host": target, "event_id": 4624, "target_user": "boss", "ip_address": source_ip,
+                             "logon_type": 3, "logon_id": "0x7", "timestamp": "2026-01-01T10:00:00Z"}])
+        d.feed("sysmon", [{"host": target, "event_id": 1, "image": PS, "parent_image": self.WSM, "command_line": PS,
+                           "process_id": 9, "user": "boss", "logon_id": "0x7", "timestamp": "2026-01-01T10:00:02Z"}])
+        return d, r
+
+    def test_remote_admin_from_a_quiet_machine_is_left_alone(self):
+        d, _ = self.remote_shell("10.0.0.2", target="pc-three")
+        self.assertEqual(d.options(), [])
+
+    def test_same_remote_shell_from_a_suspect_machine_marks_both(self):
+        d, _ = self.remote_shell("10.0.0.1", [out_row("pc-one", self.PROG)])
+        d.correlate_logon_exec()
+        self.assertEqual({k.host for k, _o in d.options()}, {"PC1", "PC2"})
+
+    def test_bare_tools_and_installed_backup_open_nothing(self):
+        d, _ = make_defender()
+        d.feed("sysmon", [{"host": "pc-one", "event_id": 1, "image": "C:\\Windows\\System32\\regsvr32.exe", "process_id": 3,
+                           "parent_image": "C:\\Program Files\\Office\\outlook.exe", "command_line": "regsvr32.exe",
+                           "timestamp": "2026-01-01T10:00:00Z"}])
+        d.feed("sysmon", [out_row("web-one", "C:\\Program Files\\Backup\\agent.exe", ip="10.0.0.%d" % i, port=445) for i in range(1, 7)])
+        self.assertEqual(d.options(), [])
+
+    def test_fleet_that_all_connects_somewhere_new_is_noise(self):
+        d, r = make_defender()
+        d.read_all_pages()
+        for i, host in enumerate(("PC1", "PC2", "PC3", "PC4", "PC5", "PC6")):
+            conn = {"pid": 9000 + i, "process": "svchost.exe", "remote_addr": "203.0.113.%d" % i, "state": "ESTABLISHED"}
+            r._pages[host] = dict(CLEAN_WS_PAGE, network_connections=CLEAN_WS_PAGE["network_connections"] + [conn])
+        d.read_all_pages()
+        d.apply_page_changes()
+        self.assertEqual(d.cases, {})
+
+
 class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
     def test_5000_rows_per_hour_pull_never_freezes_and_catches_tail_and_late_rows(self):
         # Start with 100 initial rows at 10:00:00..10:01:39

@@ -53,6 +53,8 @@ PID_GAP_THRESHOLD = 5000
 PAGE_WATCH_S = 8.0        # how often every machine page is read again
 PAGE_WATCH_WORKERS = 4    # few, so the log searches are not crowded out
 PAGE_COMPANY_WIDE = 4     # the same change on this many machines is policy or an update, not an intrusion
+PAGE_NOISY_FLEET = 6      # this many machines with a new connection (or entry) is how the world behaves, so that kind stops counting
+LINK_SIGNS = {"logon_exec_link", "campaign_link", "new_login", "remote_start"}   # they say who logged in where, not that it was hostile
 MODEL_TIMEOUT_S = 8
 MODEL_BACKOFF_S = 5
 CLEAN_VERIFY_DELAY_S = 4.0
@@ -268,6 +270,13 @@ def odd(path):
         return not any(low.startswith(d) for d in LINUX_TRUSTED_DIR)
     low = low.replace("/", "\\")
     return not low.startswith(SYSTEM_DIR) or bool(ANYONE_WRITES.match(low))
+
+
+def bare(command, image):
+    """A Windows tool started with no arguments, which on its own does nothing."""
+    words = norm_cmd(command)
+    full, short = norm_cmd(image), base(image)
+    return words in ("", full, short, short.rsplit(".", 1)[0])
 
 
 def seconds(stamp):
@@ -1037,16 +1046,18 @@ class Defender:
         Runs on the main thread, so the page reader never touches the cases."""
         changes = list(self.page_changes.items())
         spread = Counter(key for _hid, (entries, conns) in changes for key in list(entries) + list(conns))
+        noisy_entries = sum(bool(entries) for _hid, (entries, _c) in changes) >= PAGE_NOISY_FLEET
+        noisy_conns = sum(bool(conns) for _hid, (_e, conns) in changes) >= PAGE_NOISY_FLEET
         for hid, (entries, conns) in changes:
             for key, item in entries.items():
-                if spread[key] >= PAGE_COMPANY_WIDE:
+                if spread[key] >= PAGE_COMPANY_WIDE or noisy_entries or not odd(item["raw_cmd"].strip('" ')):
                     continue
                 k = self.case(hid)
                 k.add("page_new_persist", 1, "persist", "%s entry %s appeared during the run: %s" % (item["kind"], item["name"], item["raw_cmd"]))
                 if item["artifact_id"]:
                     k.page_artifacts.setdefault(item["artifact_id"], (item["kind"], item["name"], item["raw_cmd"], "appeared during the run"))
             for (proc, addr), pid in conns.items():
-                if spread[(proc, addr)] >= PAGE_COMPANY_WIDE:
+                if spread[(proc, addr)] >= PAGE_COMPANY_WIDE or noisy_conns:
                     continue
                 k = self.case(hid)
                 k.add("page_new_conn", 1, "page", "%s (pid=%s) opened a new outside connection to %s during the run" % (proc or "unknown", pid, addr))
@@ -1257,15 +1268,16 @@ class Defender:
                             ts_s,
                         )
                     if len(self.reach_pid[(hid, pid)]) >= 5:
+                        installed = not odd(full_img) and img not in SCRIPT
                         k.add(
                             "sweep",
-                            3,
+                            0 if installed else 3,
                             "lateral",
                             "%s contacted %d internal hosts on admin ports from pid=%d"
                             % (img, len(self.reach_pid[(hid, pid)]), pid),
                             ts_s,
                         )
-                        if pid:
+                        if pid and not installed:
                             k.pids[pid] = (img, "internal admin sweep")
                     # Rare lateral internal edge (1-to-1 surgical pivot)
                     lkey = (role, dst_h, port)
@@ -1428,7 +1440,9 @@ class Defender:
                 return
             if odd_place and pid:
                 k.started[pid] = norm_cmd(full_img)
-            if odd_place and (parent in REMOTE_PARENT or parent in ("services.exe", "svchost.exe")):
+            program_from = self.sent_outside.get(norm_cmd(full_img), set()) if odd_place else set()
+            if odd_place and (parent in REMOTE_PARENT or parent in ("services.exe", "svchost.exe")
+                              or any(h == hid and self.resolve_host(ip) in program_from - {hid} for h, _l, _t, ip, _u in self.logins[-1500:])):
                 self.started_remotely[norm_cmd(full_img)].add(hid)
                 self.correlate_spread(norm_cmd(full_img))
 
@@ -1474,7 +1488,7 @@ class Defender:
             if parent in REMOTE_PARENT and (odd_place or img in SCRIPT):
                 k.add(
                     "remote_start",
-                    3,
+                    1 if img in SCRIPT and not odd_place and bare(cmd, full_img) else 3,
                     "exec",
                     "%s started remotely via %s by %s: %s" % (full_img, parent, user, cmd),
                     ts_s,
@@ -1523,6 +1537,8 @@ class Defender:
             ):
                 is_strange_non_usual = img in SCRIPT and parent not in USUAL_PARENT and parent not in LURE_PARENTS
                 w = 2 if is_strange_non_usual else 1
+                if not odd_place and bare(cmd, full_img) and (img in ("regsvr32.exe", "rundll32.exe") or parent == "outlook.exe"):
+                    w = 0       # does nothing as started; Office add-ins do this all day
                 k.add(
                     "rare_lineage",
                     w,
@@ -1565,7 +1581,7 @@ class Defender:
                 if pid:
                     k.pids[pid] = (img, "log clear")
             if BAD_CMD_RE.search(cmd):
-                k.add("command", 2, "exec", "%s ran suspicious command: %s" % (img, cmd), ts_s)
+                k.add("command", 0 if bare(cmd, full_img) else 2, "exec", "%s ran suspicious command: %s" % (img, cmd), ts_s)
                 if pid:
                     k.pids[pid] = (img, "suspicious command")
             return
@@ -1687,6 +1703,11 @@ class Defender:
             if pid:
                 k.pids[pid] = (img, "DNS tunnel under %s" % parent)
 
+    def has_evidence(self, hid):
+        """Something on this machine itself looks hostile, beyond who logged in where."""
+        k = self.cases.get(hid)
+        return bool(k) and any(v[0] > 0 and n not in LINK_SIGNS for n, v in k.active_signs(self.baseline).items())
+
     def correlate_spread(self, program):
         """The attacker copies their program on: it calls outside from one machine and is started on another."""
         out, started = self.sent_outside.get(program, set()), self.started_remotely.get(program, set())
@@ -1720,19 +1741,23 @@ class Defender:
                 )
                 if not (same_id or close_user):
                     continue
-                src_case = self.case(src_h)
+                src_case, dst_case = self.case(src_h), self.case(dst_h)
+                suspect = self.has_evidence(src_h)
+                start = dst_case.signs.get("remote_start") if dst_case else None
+                quiet = bool(start and start[0] < 3 and not suspect)
+                if start and start[0] < 3 and suspect:
+                    dst_case.add("remote_start", 3, start[1], start[2] + " (from a suspect machine)", start[3])
                 if src_case:
                     src_case.add(
                         "logon_exec_link",
-                        3,
+                        0 if quiet else 3,
                         "lateral",
                         "Remote execution on %s traced back to logon from this host (%s)" % (dst_h, who),
                     )
-                dst_case = self.case(dst_h)
                 if dst_case:
                     dst_case.add(
                         "logon_exec_link",
-                        2,
+                        0 if quiet else 2,
                         "lateral",
                         "Execution right after lateral logon from %s (%s)" % (src_h, who),
                     )
@@ -1849,7 +1874,7 @@ class Defender:
                 if not is_sys or susp_cmd or (self.baseline.peer_pages.get(role) and not peer_known):
                     dst_k.add(
                         "task",
-                        2,
+                        0 if base(tcmd.strip('" ')) in SCRIPT and not odd(tcmd.strip('" ')) else 2,
                         "persist",
                         "%s created scheduled task %s -> %s" % (subj or "SYSTEM", tname, tcmd),
                         ts_s,
@@ -2545,6 +2570,7 @@ class Defender:
 
     def decide(self):
         self.apply_page_changes()
+        self.correlate_logon_exec()
         open_cases = self.options()
         pending = [
             (k, opts)

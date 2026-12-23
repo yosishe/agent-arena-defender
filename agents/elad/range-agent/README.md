@@ -62,7 +62,10 @@ After the first look at the logs, every connected machine's page is read again a
 - Movement: a writable-folder program that calls outside from one machine and is started on another marks both.
 - A login explains a remote start only by its own logon id; time and user count only when an id is missing.
 - New persistence signs: password filter packages, a COM class pointing to a writable path, a library placed in another program's folder.
-- **`offline`**, real Haiku, made-up attacks from `roi/range-agent` (one run each): 86/100, 17/30, 12/20 (the 96.4 code: 77, 11, 12). Wrong actions remain on 5 of 12 harmless days of the hard set. The fixes were designed on the first set.
+- **Everyday work:** a bare Windows tool started remotely from a machine with nothing else against it, installed software reaching many machines, `regsvr32`/`rundll32`/Outlook tools with no arguments, and ordinary-tool tasks do not count. New page entries in system folders are ignored, and page changes stop counting when 6 or more machines show them.
+- **`offline`**, real Haiku, made-up attacks from `roi/range-agent` (one run each): 85/100, 17/30, 12/20 (the 96.4 code: 77, 11, 12). One of 40 harmless days still gets a wrong action (a vendor's external remote desktop login). The fixes were designed on these sets.
+- **Cost of the change:** an attacker using only real admin accounts and tools from a quiet machine is now missed.
+- Remote PowerShell and DCOM moves are caught when the login record is there; without one they are not.
 
 ## Exploration mode (`explore.py`)
 
