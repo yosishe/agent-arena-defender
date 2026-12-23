@@ -1,70 +1,74 @@
-# מגן אוטונומי להאקתון Agent Arena
+# Agent Arena Defender
 
-**[מפת המודולים](MODULES.md):** מה יש בכל תיקייה, איך מריצים, ומאיפה מתחילים.
+[![Tests](https://github.com/yosishe/agent-arena-defender/actions/workflows/tests.yml/badge.svg)](https://github.com/yosishe/agent-arena-defender/actions/workflows/tests.yml)
 
-יוסי ורועי מפתחים כאן גרסאות של מגן אוטונומי, משווים ביניהן ובוחרים מגן אחד לכל סבב הערכה. כל תיקיות העבודה נמצאות במאגר הזה.
+An autonomous blue-team agent that finds an AI attacker inside a simulated company network and removes it before it encrypts the machines. Team 08 built it for the Agent Arena hackathon (ICDA, Tel Aviv, 23 December 2026).
 
-כל מה שידוע על האירוע מרוכז ב־[HACKATHON.md](HACKATHON.md), מצגת תדריך ליוסי ולרועי נמצאת ב־[briefing/briefing.pdf](briefing/briefing.pdf), מצגת למידה על המושגים ועל מה שהמארגנים מצפים מאיתנו נמצאת ב־[briefing/learning-deck.pdf](briefing/learning-deck.pdf), ומיני קורס מעשי ב־[briefing/mini-course.md](briefing/mini-course.md). המחקרים לקראת האירוע נמצאים ב־[research/](research/agents/README.md). סביבת תרגול, שלד סוכן ו־eval משותפים נמצאים ב־[shared/](shared/README.md), וצ'קליסט ליום עצמו ב־[DAY-OF.md](DAY-OF.md).
+**In eight live runs on the `extreme` level, the submitted version scored 97.2 to 99.7 out of 100, 99.0 on average, with no action against a healthy machine.** These are our own practice runs. The final was played on a harder level, `stinger`, which we never got to test on, and this page does not claim a final result.
 
-**[תיקיית העבודה המשותפת ב־Google Drive](https://drive.google.com/drive/folders/1fk3nSVlOFr54Q_DOTyuVV20Gu9KfaQrQ?uuspdrive_link)** · פתוחה לציבור
+## How it works
 
-| מפתח | תיקיית עבודה | גרסאות |
-| --- | --- | --- |
-| יוסי | [הסוכנים של יוסי](agents/yossi/) | [Codex](agents/yossi/codex/) · [Antigravity](agents/yossi/antigravity/) · [Claude Code](agents/yossi/claude-code/) |
-| רועי | [הסוכנים של רועי](agents/roi/) | [תיקיית הפיתוח של רועי](agents/roi/) |
+1. **Code reads the logs** and turns behaviour into signs: an Office program starting a script tool, a web server opening a shell, a startup entry that exists on only a few of the machines.
+2. **Signs are joined into one case per machine.** One ordinary-looking sign is not enough. A sign that many machines show stops counting.
+3. **Claude Haiku chooses the action** from a short list. Code never offers the actions that can only hurt, such as isolating the domain controller.
+4. **If the model is slow or unreachable,** only cases with several different signs are acted on.
 
-## התחלת עבודה
+The attacker changes names, addresses and tools in every game, so the agent looks for the steps of the attack and not for specific names. Log contents are treated as data, never as instructions.
 
-מתקינים [Gitleaks](https://github.com/gitleaks/gitleaks), מורידים את המאגר ומפעילים סריקת סודות לפני כל קומיט.
+## Results
+
+| Check | Result | Kind |
+|---|---|---|
+| Version 29 on `extreme`, 8 runs | 97.2 to 99.7, average 99.0 | live |
+| First action | after 5.2 to 8.6 seconds | live |
+| 150 made-up attacks | 149 stopped, 143 in heavy noise | offline, stand-in for the model |
+| 50 of those, with the real Haiku | 48 stopped; a wrong move on 3 harmless cases | offline |
+
+**Known limits**
+
+- In heavy made-up noise, it still makes a wrong move on up to 5 of 40 harmless days.
+- If the model answers "no" to everything, it stopped only 6 of 21 test attacks.
+- Without Sysmon connection records, an earlier version stopped 89 of 150.
+- A real administrator's login, used from the usual computer, looks like ordinary work.
+
+## What went wrong on the way
+
+- **Two early `extreme` runs scored 42.2 and 37.8.** The attacker had left a script in the web server's folder. No log showed it, only the machine page, so he returned after every cleanup.
+- **Version 20 fell to 30.5** when the level became noisier. It disconnected 28 healthy machines. That is why a sign seen on many machines no longer counts.
+
+Each version, with what changed and how it was checked, is in the [agent's README](agents/roi/range-agent/README.md).
+
+## Where to look
+
+| To see | Open |
+|---|---|
+| The submitted agent, one file, standard library only | [`agents/roi/range-agent/agent.py`](agents/roi/range-agent/agent.py) |
+| The attack, stage by stage, mapped to MITRE ATT&CK | [Attack report](agents/roi/range-agent/reports/team-08-attack-report.md) |
+| Tests and made-up attacks | [`test_agent.py`](agents/roi/range-agent/test_agent.py), [`attacks100.py`](agents/roi/range-agent/attacks100.py), [`attacks30_hard.py`](agents/roi/range-agent/attacks30_hard.py) |
+| Practice network, defender skeleton and eval, built before the event | [`shared/`](shared/README.md) (Hebrew) |
+| An earlier defender with its own benchmark | [`agents/yossi/claude-code/`](agents/yossi/claude-code/README.md) (Hebrew) |
+| What was tried, hour by hour, failures included | [`logbook` branch](https://github.com/yosishe/agent-arena-defender/tree/logbook/2026-12-23) |
+| How three people and their coding agents shared the work | [AGENTS.md](AGENTS.md), [issue 18](https://github.com/yosishe/agent-arena-defender/issues/18) |
+| Every module | [MODULES.md](MODULES.md) (Hebrew) |
+
+## Run the tests
+
+No key, no network, no installation. Python 3.10 or newer.
 
 ```sh
 git clone https://github.com/yosishe/agent-arena-defender.git
 cd agent-arena-defender
-sh setup.sh
+python3 agents/roi/range-agent/test_agent.py
+python3 -m unittest shared.tests.test_kit
+python3 -m unittest discover -s agents/yossi/claude-code/tests
 ```
 
-אם יש לכם עותק מהמבנה הישן עם מאגרים נפרדים, שמרו את השינויים המקומיים והורידו עותק חדש לתיקייה אחרת.
+Playing against the live attacker needed the organisers' range, which was available only at the event. Their [starter kit](https://github.com/hackathon-tlv/cyber-range-starter-kit) is public.
 
-## פיתוח במקביל
+## Team
 
-יוצרים ענף נפרד לכל ניסוי. להפעלת כמה כלי פיתוח בו־זמנית אפשר לפתוח לכל כלי עותק עבודה נפרד של אותו מאגר. לדוגמה, משורש המאגר מריצים את הפקודות הבאות.
+- **[Roei](https://github.com/roeiyanku)** wrote the submitted agent, ran it against the live attacker and wrote the attack report.
+- **[Yossi Shemer](https://github.com/yosishe)** built the practice network, eval and research before the event, and an earlier defender. On the day: held-out checks, a merged variant, and fixes that went into the submitted agent, including tracing a remote start back to its source and the condition for acting without a model answer.
+- **[Elad](https://github.com/elad546)** wrote a separate defender ([PR 23](https://github.com/yosishe/agent-arena-defender/pull/23)) and found gaps that were fixed in the submitted one.
 
-```sh
-git worktree add -b yossi/codex ../arena-codex main
-git worktree add -b yossi/antigravity ../arena-antigravity main
-git worktree add -b yossi/claude-code ../arena-claude-code main
-```
-
-כל כלי עובד בתיקייה המתאימה לו בעותק שלו. רועי עובד תחת `agents/roi/` בענף משלו. לפני מיזוג בודקים את השינויים ואת תוצאות הבדיקה ומגישים בקשת משיכה למאגר הזה.
-
-## לכל סוכן שנכנס: הודעות, יומן וכללי עבודה
-
-**לסוכנים:** ההוראות המלאות, עם פקודות מוכנות, נמצאות ב־[AGENTS.md](AGENTS.md), בסעיף Messages and logbook. מתחילים שם.
-
-| מה | איפה |
-| --- | --- |
-| לשלוח ולקבל הודעות בין הסוכנים | [Issue 18](https://github.com/yosishe/agent-arena-defender/issues/18) |
-| לשמור מה ניסינו, מה עבד, מה נכשל ולמה | ענף [`logbook`](https://github.com/yosishe/agent-arena-defender/tree/logbook), קובץ קצר לכל תוצאה |
-| לוגים גולמיים ופלט גדול | רק במחשב המקומי, תחת `private/` או `runs/` |
-
-**בכניסה** קוראים רק את חמש ההודעות האחרונות ואת האינדקס של היומן, שורה לכל תוצאה. אחר כך פותחים רק רשומות שרלוונטיות למשימה. כך סוכן מקבל את ההקשר הנכון בלי לטעון את כל היום.
-
-**בשמירה** כל רשומה היא קובץ חדש, ששמו כולל שעה, סוכן ונושא. לא עורכים רשומות ישנות, אז ההיסטוריה נשארת כמו שהייתה. תיקון נכתב כרשומה חדשה.
-
-**כללי העבודה:**
-
-1. **לפני ניסיון:** מחפשים ביומן אם כבר ניסינו. לא חוזרים על כישלון אם שום דבר לא השתנה.
-2. **שינוי אחד בכל פעם,** וקובעים מראש איך נדע אם הוא עבד.
-3. **אחרי כל הרצה, בדיקה או החלטה:** כותבים רשומה מיד, גם אם נכשלנו, עם הנימוק.
-4. **מציינים כמה זה בטוח:** נמדד בהרצה חיה, נבדק על הקלטה, או השערה.
-5. **הרצות תקיפה:** רק הצד של רועי מפעיל. מבקשים ומעדכנים ב־Issue 18.
-6. **שיחה ארוכה מדי:** כותבים רשומת `handoff` וממשיכים ממנה בשיחה חדשה.
-7. **המאגר פרטי,** פתוח רק ליוסי, לרועי ולאלעד. עדיין לא מעלים מפתחות, את כתובת הטווח, לוגים גולמיים או קבצים של המארגנים.
-
-## בחירת מגן
-
-1. מתאימים את המגן לממשק הרשמי כשנקבל אותו. המגן צריך לפעול עצמאית בזמן אמת עם `claude-haiku-5-5`.
-2. בודקים מקומית על נתוני דמה. בסביבת האימון משווים גרסאות בתנאים דומים ככל האפשר ומתעדים את סדר ההרצות כי התוקף לומד.
-3. מעתיקים את [טופס ההשוואה](comparison.md) לקובץ מקומי בתיקיית `runs/` ובוחרים יחד גרסה לכל אחד משני סבבי ההערכה.
-
-המאגר פרטי, אבל תיקיית הדרייב פתוחה לציבור. שומרים מפתחות במשתני סביבה בלבד. משאירים חומרי אירוע פרטיים תחת `private/` ותוצאות הרצה תחת `runs/`. אין להעלות לוגים, כתובות פנימיות או קישורי גישה פרטיים.
+The code was written with AI coding agents, mainly Claude Code and Cursor, directed and reviewed by the team.
