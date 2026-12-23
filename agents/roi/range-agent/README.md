@@ -238,6 +238,15 @@ anyone can write to, an outside address, hidden or encoded text). Otherwise it k
 Offline, with a stand-in for Haiku, on four saved worlds with both noises: nothing touched on the harmless day before the attack (two
 starting times each), and during the attack the same machines as without noise. The older checks give the same results. Not yet played live.
 
+## Version 23: Yosi's instructions for Haiku, and backups of user folders
+
+- Yosi's patch: Haiku sees which signs are ORDINARY, what a mistake and a delay cost, and a file that is only named like a ransom note no
+  longer counts by itself. Tested by Yosi's agent with the real Haiku on version 21; not repeated by us.
+- A task that copies `C:\Users\...` with `robocopy` is everyday work. Folders anyone can write to are suspicious only for script tools.
+
+Offline: the older checks give the same results. On a recording of the new level without defence it disconnects WKS09 at the first look, then
+the next two machines he takes, and others only once the encryption has begun.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |
