@@ -42,5 +42,5 @@ At most about 15 lines. The first line is the index, so it must make sense alone
 - **Every attack run gets an entry,** with level, version, seconds late, score, outcome, number of actions and cost.
 - **Raw logs stay on the computer that made them,** under `private/` or `runs/`. The entry says where.
 - **Do not edit old entries.** Write a new one that says `Replaces <file>`.
-- **Public repository:** no keys, range address, computer or account names from the range, or raw log lines. For a finding we
-  do not want to publish, write one general line and "details with <name>".
+- **Private repository since 23 Dec, about 14:35,** open to Yossi, Roi and Elad only. Findings can be written in full. Still no keys,
+  range address, raw logs or organisers' files: everything in Git is copied to every computer and stays in the history.
