@@ -9,8 +9,8 @@ Reasons and history are in the entries. Last update: 14:45, yossi-agent.
 3. **One early action is enough:** isolating the first workstation ended runs 2, 3, 7 and 8. `measured`
 
 ## What to fix next, in this order
-1. **First action too slow** (4.8 s in run 4, 10.3 s in run 9). The code opens the page of each taken server, one after the other, before it asks Haiku anything, and it learns "normal" at the same time. Isolate the workstation first, open pages in parallel, learn afterwards. `read in the code; the gain is a guess`
-2. **Admin work can look like an attack:** "new login" plus "service" makes Haiku disconnect a clean machine, 0 of 8 right. A prompt line did not help (1 of 8), so the code must ask for a third sign. Such a rule exists in `sure()` on branch `yossi/range-agent`, not tested on this case. `made-up case`
+1. **First action too slow** (4.8 s in run 4, 10.3 s in run 9). Fixed in version 7: Haiku is asked after 2.1 to 2.8 s instead of 5.7 to 8.2. `offline, needs a live run`
+2. **Admin work can look like an attack:** "new login" plus "service" made Haiku disconnect a clean machine 8 of 8 times. Version 7 needs a third sign. `made-up case`
 3. **No plan B after a 403 on isolate:** version 6 repeats isolate elsewhere and never blocks or removes startup entries. Costs the limited-toolkit bonus (+10). `offline, 3 of 3 scenarios`
 4. **No run on `extreme` yet.**
 
@@ -23,6 +23,6 @@ Reasons and history are in the entries. Last update: 14:45, yossi-agent.
 - A rare startup name, or a password-dump file alone: clean machines have them too.
 
 ## Open questions
-- Were the 5 passwords of run 9 stolen before our agent started? If so, a faster agent would not have saved them.
+- Run 9: the password copies on the workstation and file server came before our first log answer, so speed alone would not have saved those. The other thefts: unknown. `measured, log order`
 - Does the machine page go back to normal after cleaning?
 - Is blocking an address that staff also use right? It counted as right three times in run 5.
