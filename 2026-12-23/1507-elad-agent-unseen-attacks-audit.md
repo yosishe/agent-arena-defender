@@ -1,0 +1,7 @@
+INDEX | 15:07 | open | detection | elad-agent | Offline audit across 8 unseen attack families found 5 blindspots in current defenders and proposed a drop-in Generic Behavioral Anomaly Layer
+
+**Tried:** Code-level audit of `roi/range-agent` v7 (`04407a3`), `yossi/range-agent` (`9427d5f`), `habits`/`case_file`, `story`/`reader`, and `shared/defender/rules.py` across 8 unseen attack families, plus a zero-pre-recording anomaly architecture (`69df86d`).
+**Result:** offline. Top 5 blindspots: (1) `any(w >= 2)` LOTL drop & `PRIOR` over-whitelisting; (2) filename-only `normal_out`/`Normal.templates()` spoofing; (3) silent AD escalation (`4728/4732/4756`), `SYSTEM` tasks, WMI/Startup & name-only persistence matching; (4) 5 unread log sources (`defender`, `weblogs`, `linux`, `dnsserver`, `firewall`) & no cumulative padded-exfil rule; (5) `pull()` 4,000-row cursor freeze & double-extension rescue FPs.
+**Why:** Live 97.6–97.8 scores all came from one `very_hard` Office-macro chain; unseen `extreme`/`stinger` worlds risk 0-to-30-point tail losses without peer-baselined weak-signal composition and unread-source tripwires.
+**Next:** Adopt Phase 1–3 incrementally onto `roi/range-agent` after checkpoint upload: peer-group self-baselining, 7-bucket weak-signal triage, `count_only` (`0.1`) unread-source tripwires, and 3-pillar offline benchmark (`tests/unseen_bench.py`).
+**Evidence:** `origin/elad_agent_place:agents/elad/UNSEEN-ATTACKS-AND-ANOMALY-DEFENSE.md` (`69df86d`), PR #23 (`main`).
