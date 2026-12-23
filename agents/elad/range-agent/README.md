@@ -47,6 +47,23 @@ Single-file, Python 3.9+ stdlib-only (< 256 KB) autonomous defender running on `
 - **`offline` (replay, real Haiku):** on that run's world only the infected workstation is isolated (3 of 3); same on the earlier 43.2 world. Designed on these runs; no live run since. The extra learning queries' effect on speed and query score is not measured.
 - **Trade-off:** a stolen regular login to a busy server, or an exact copy of an everyday launch or system task, is no longer flagged by that event.
 
+## Exploration mode (`explore.py`)
+
+Watches an attack without stopping it, to study the later stages. It uses the same detectors and Haiku questions as `agent.py`, and its client wrapper refuses every action call. `agent.py` is unchanged.
+
+```sh
+# from this folder, with starter_kit/ on PYTHONPATH and the values from starter_kit/.env exported
+python3 explore.py --api "$RANGE_API" --token "$TOKEN"     # stop with Ctrl-C
+python3 test_explore.py                                    # offline tests
+```
+
+Output goes to `runs/explore-<time>/` (ignored by Git): `report.md` (timeline by machine and stage, verdicts), `timeline.jsonl`, `rows.jsonl` (raw rows, to find what was missed) and `scorecard.json`.
+
+- The run it watches will be lost. Never use it on a scored run. It spends range budget, so announce it first (Roi's side starts runs).
+- Start it before the attack: it reads only the latest rows on its first pull.
+- It reads every source every round, so its query cost is far higher than the defender's.
+- **`offline`** only: tested on made-up data, not yet on the range.
+
 ## How to Run
 
 ### Offline Unseen-Attack Benchmark (Zero API Keys, Zero Range Calls)
