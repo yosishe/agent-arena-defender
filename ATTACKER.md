@@ -39,6 +39,9 @@ Sources: recorded attacks without defence (runs 1 and 20 on very_hard, x1 on ext
 | Speed without defence | first machine encrypted at 70 s, 29 at 154 s | not recorded yet |
 | Our results | 97.7, 87.8 | 42.2, 37.8, and 87.9 once the script is removed |
 
+**Real seconds, web server way in,** as our agent noticed them, so up to 2 s late (run 2 / run 3): shell 6 / 6.8, outside contact 12.7 / 8.0, password dump 17.8 / 16.9, domain controller 26 / 25.2, encryption 52 / 47. **So about 10 seconds lie between the first shell and the first stolen password.** Our agent was acting during both runs, so without defence it may differ.
+**Blocking his address did not happen in either run.** It looked like a public service that many employees use. Do not count on it.
+
 **The same as before:** fake updaters in `ProgramData`, the `.bin` fetch, uploads by a system program, lsass, WMI, a new administrator, a group policy, then encryption.
 **New:** after a cleanup he starts again under another product name. In run 3 he also came back to the domain controller with the same entry, 5 hours of world time later.
 **Careful:** x1 holds only the last 20 hours, so an earlier step may be missing.
