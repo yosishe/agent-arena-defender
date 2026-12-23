@@ -56,6 +56,14 @@ After the first look at the logs, every connected machine's page is read again a
 - **Limit:** a machine changed before the first read looks unchanged.
 - **`offline`** only: speed, query cost and changes on healthy machines are not measured on the range.
 
+## Servers, movement and hiding places
+
+- A server is disconnected only after a web shell: a web, database or print server program starting a command line or script tool. The file server and domain controller are never disconnected.
+- Movement: a writable-folder program that calls outside from one machine and is started on another marks both.
+- A login explains a remote start only by its own logon id; time and user count only when an id is missing.
+- New persistence signs: password filter packages, a COM class pointing to a writable path, a library placed in another program's folder.
+- **`offline`**, real Haiku, made-up attacks from `roi/range-agent` (one run each): 86/100, 17/30, 12/20 (the 96.4 code: 77, 11, 12). Wrong actions remain on 5 of 12 harmless days of the hard set. The fixes were designed on the first set.
+
 ## Exploration mode (`explore.py`)
 
 Watches an attack without stopping it, to study the later stages. It uses the same detectors and Haiku questions as `agent.py`, and its client wrapper refuses every action call. `agent.py` is unchanged.

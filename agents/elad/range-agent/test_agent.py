@@ -746,6 +746,53 @@ class TestPageWatch(unittest.TestCase):
         self.assertEqual(d.cases, {})
 
 
+class TestServerRuleAndMovement(unittest.TestCase):
+    PROG = "C:\\ProgramData\\Vendor\\s.exe"
+    WMI = "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+
+    def start(self, host, parent, image=None, logon=None, ts="2026-01-01T10:00:05Z"):
+        return {"host": host, "event_id": 1, "image": image or self.PROG, "parent_image": parent, "command_line": image or self.PROG,
+                "process_id": 600, "user": "boss", "logon_id": logon, "timestamp": ts}
+
+    def test_server_without_a_web_shell_is_not_offered_for_disconnect(self):
+        d, _ = make_defender()
+        k = d.case("web-one")
+        k.add("sweep", 3, "lateral", "many machines")
+        k.add("service", 2, "persist", "new service")
+        self.assertTrue(k.strong(d.baseline))
+        self.assertNotIn(("isolate", ("SRV-WEB",)), [(a, tuple(x)) for _k, o in d.options() for a, x, _ in o])
+
+    def test_program_calling_out_then_started_elsewhere_marks_both_machines(self):
+        d, _ = make_defender()
+        d.feed("sysmon", [out_row("pc-one", self.PROG), self.start("pc-two", self.WMI)])
+        self.assertIn("spread", d.cases["PC1"].signs)
+        self.assertIn("spread", d.cases["PC2"].signs)
+
+    def test_rollout_of_a_program_that_never_calls_out_is_not_movement(self):
+        d, _ = make_defender()
+        d.feed("sysmon", [self.start("pc-one", self.WMI), self.start("pc-two", self.WMI)])
+        self.assertFalse([h for h, k in d.cases.items() if "spread" in k.signs])
+
+    def test_login_with_another_id_does_not_blame_its_source(self):
+        for logon, blamed in (("0x1", True), ("0x2", False)):
+            d, _ = make_defender()
+            d.feed("eventlog", [{"host": "pc-two", "event_id": 4624, "target_user": "boss", "ip_address": "10.0.0.1",
+                                 "logon_type": 3, "logon_id": "0x1", "timestamp": "2026-01-01T10:00:00Z"}])
+            d.feed("sysmon", [self.start("pc-two", self.WMI, logon=logon)])
+            self.assertEqual("logon_exec_link" in getattr(d.cases.get("PC1"), "signs", {}), blamed)
+
+    def test_new_hiding_places_are_seen(self):
+        d, _ = make_defender()
+        d.feed("sysmon", [
+            {"host": "pc-one", "event_id": 13, "image": PS, "details": "evil", "timestamp": "2026-01-01T10:00:00Z",
+             "target_object": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\Notification Packages"},
+            {"host": "pc-two", "event_id": 11, "image": self.PROG, "timestamp": "2026-01-01T10:00:00Z",
+             "target_filename": "C:\\Program Files\\Teams\\version.dll"},
+        ])
+        self.assertIn("hidden_load", d.cases["PC1"].signs)
+        self.assertIn("planted_library", d.cases["PC2"].signs)
+
+
 class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
     def test_5000_rows_per_hour_pull_never_freezes_and_catches_tail_and_late_rows(self):
         # Start with 100 initial rows at 10:00:00..10:01:39

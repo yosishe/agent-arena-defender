@@ -645,6 +645,8 @@ class Defender:
         self.last_login = {}
         self.logins = []              # (host_id, logon_id, epoch, src_ip, user)
         self.remote_execs = []        # (host_id, logon_id, epoch, user)
+        self.sent_outside = defaultdict(set)    # writable-path program -> machines where it went outside
+        self.started_remotely = defaultdict(set)  # writable-path program -> machines where something else started it
         self.backdoors = {}           # user -> description
         self.escalated_accounts = {}  # user -> (host_id, description, kind)
         self.ransom_hosts = set()     # confirmed encrypted or strong ransom-note hosts
@@ -1316,6 +1318,9 @@ class Defender:
 
             st = self.baseline.record_flow(hid, ip, pid=pid, proc_key=proc_key, is_odd=is_odd_img)
             if not is_real_browser and not normal_path and not fleet_ok:
+                if is_odd_img:
+                    self.sent_outside[norm_cmd(full_img)].add(hid)
+                    self.correlate_spread(norm_cmd(full_img))
                 k.add(
                     "outside",
                     3 if n_pid >= 3 else 2,
@@ -1387,6 +1392,10 @@ class Defender:
 
         if ev == 13:
             target, value = str(r.get("target_object", "")), str(r.get("details", ""))
+            if re.search(r"\\lsa\\+(notification|security|authentication) packages", target, re.I) or (
+                re.search(r"inprocserver32", target, re.I) and odd(value) and odd(full_img)
+            ) or (re.search(r"inprocserver32", target, re.I) and odd(value) and img in SCRIPT):
+                k.add("hidden_load", 2, "persist", "%s (user %s) set Windows to load %s through %s" % (img, user, value, target), ts_s)
             if re.search(
                 r"currentversion\\+run|\\+services\\+|winlogon|image file execution|startup|userinit|appinit",
                 target,
@@ -1419,6 +1428,9 @@ class Defender:
                 return
             if odd_place and pid:
                 k.started[pid] = norm_cmd(full_img)
+            if odd_place and (parent in REMOTE_PARENT or parent in ("services.exe", "svchost.exe")):
+                self.started_remotely[norm_cmd(full_img)].add(hid)
+                self.correlate_spread(norm_cmd(full_img))
 
             # 1. Path-aware executable masquerade
             masq_dirs = self.baseline.masquerade_dirs(role, full_img)
@@ -1614,6 +1626,10 @@ class Defender:
             ):
                 k.add("lsass_dump", 1, "cred", "%s wrote %s" % (img, f), ts_s)
 
+            if (ext == "dll" and odd(full_img) and ("\\program files" in low)
+                    and not full_img.lower().startswith(low.rsplit("\\", 1)[0])):
+                k.add("planted_library", 2, "persist", "%s placed a library inside another program's folder: %s" % (full_img, f), ts_s)
+
             # Startup folder / Tasks folder persistence
             if "\\programs\\startup\\" in low or "\\system32\\tasks\\" in low:
                 name_key = base(low)
@@ -1671,6 +1687,19 @@ class Defender:
             if pid:
                 k.pids[pid] = (img, "DNS tunnel under %s" % parent)
 
+    def correlate_spread(self, program):
+        """The attacker copies their program on: it calls outside from one machine and is started on another."""
+        out, started = self.sent_outside.get(program, set()), self.started_remotely.get(program, set())
+        if len(out) >= PAGE_COMPANY_WIDE:      # that many machines calling out is installed software
+            return
+        for src in out:
+            for dst in started - {src}:
+                for hid, text in ((src, "%s, which calls outside from here, was also started on %s" % (program, dst)),
+                                  (dst, "%s started here also calls outside from %s" % (program, src))):
+                    k = self.case(hid)
+                    if k:
+                        k.add("spread", 3, "lateral", text)
+
     # ---------- eventlog / security ----------
     def correlate_logon_exec(self):
         """Link incoming network/RDP logon to remote execution on destination within 180s."""
@@ -1683,7 +1712,8 @@ class Defender:
                     continue
                 same_id = bool(rem_lid and lid and str(rem_lid) == str(lid))
                 close_user = (
-                    acct(who) == acct(rem_u)
+                    not (rem_lid and lid)      # time and user alone only when an id is missing
+                    and acct(who) == acct(rem_u)
                     and rem_t > 0
                     and lt > 0
                     and abs(rem_t - lt) <= 180
@@ -2387,13 +2417,18 @@ class Defender:
             if (
                 not can_isolate
                 and self.is_disposable_server(hid)
-                and (k.strong(self.baseline) or "web_shell" in k.active_signs(self.baseline))
+                and "web_shell" in k.active_signs(self.baseline)
             ):
                 opts.insert(0, (
                     "isolate",
                     (hid,),
                     "isolate server %s (not the file server or domain controller; cuts all attacker access)" % hid,
                 ))
+
+            if "web_shell" in k.active_signs(self.baseline):
+                # said here and not in SYSTEM, where the same sentence changed how unrelated cases were judged
+                note = " [web shell: a server program started a command line, which is strong evidence on its own]"
+                opts = [(a, args, text + note if a in ("isolate", "kill_process") else text) for a, args, text in opts]
 
             opts = [o for o in opts if (o[0],) + tuple(o[1]) not in self.done and (o[0],) + tuple(o[1]) not in self.rejected]
             if opts:
