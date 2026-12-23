@@ -24,6 +24,7 @@ SCRIPT = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe",
           "certutil.exe", "bitsadmin.exe", "msbuild.exe", "installutil.exe", "regasm.exe", "odbcconf.exe", "wmic.exe", "msiexec.exe"}
 REMOTE_PARENT = {"wmiprvse.exe", "wsmprovhost.exe", "psexesvc.exe", "winrshost.exe", "mmc.exe", "dllhost.exe"}
 SYSTEM_DIR = ("c:\\windows\\", "c:\\program files\\", "c:\\program files (x86)\\")
+ANYONE_WRITES = re.compile(r"^c:\\windows\\(temp|tasks|tracing|debug|system32\\(tasks|spool))\\")
 WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ticket like this can be cracked
 COPY_ALL_PASSWORDS = re.compile("1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c", re.I)
 ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
@@ -55,6 +56,16 @@ def base(path):
     return str(path or "").replace("/", "\\").split("\\")[-1].lower()
 
 
+def odd(path):
+    """Is this program somewhere an attacker can write to? Its name says nothing."""
+    path = str(path or "").strip('" ').lower()
+    return not path.startswith(SYSTEM_DIR) or bool(ANYONE_WRITES.match(path))
+
+
+def seconds(stamp):
+    return time.mktime(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S"))
+
+
 def inside(ip):
     return bool(re.match(r"^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1|fe80)", str(ip)))
 
@@ -74,6 +85,8 @@ class Case:
         self.tunnels = set()            # domains whose name lookups carry data
         self.pids = {}                  # pid -> program
         self.implants = {}              # the planted programs themselves: pid -> program
+        self.started = {}               # pid -> path of programs started from odd places
+        self.planted = set()            # paths that new startup entries point to
         self.entries = set()            # names of startup entries, tasks, services
         self.users = set()
         self.isolated = False
@@ -107,6 +120,7 @@ class Defender:
         self.uploads = Counter()        # machine -> large uploads to the outside
         self.normal_out = Counter()     # programs that talked to the outside before the attack
         self.reach = defaultdict(set)   # (host, pid) -> inside machines contacted on admin ports
+        self.lsass_readers = {}         # (host, pid) of programs that read the password memory -> when
         self.burst = defaultdict(int)   # (host, pid, address, time) -> connections
         self.files = defaultdict(Counter)   # (host, pid) -> endings of files written
         self.backdoors = {}
@@ -148,24 +162,32 @@ class Defender:
         self.seen.update(r.get("_id") for r in new)
         if rows:                        # look back a little: lines can arrive out of order
             top = max(r["timestamp"] for r in rows)
-            stamp = time.mktime(time.strptime(top[:19], "%Y-%m-%dT%H:%M:%S")) - 3600
+            stamp = seconds(top) - 3600
             back = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(stamp))
             self.newest[kind] = max(back, self.newest.get(kind, ""))
         return new
+
+    def oldest(self, kind, n, **filters):
+        """The oldest n lines in small pieces: big answers make every other request wait."""
+        for offset in range(0, n, 500):
+            rows = self.c.logs(kind, offset=offset, limit=500, **filters)["results"]
+            yield from rows
+            if len(rows) < 500:
+                return
 
     def learn_normal(self):
         """What was usual before the attack, from the oldest pages. In the background; until it is done no address is blocked
         and logins, tickets and services wait."""
         for attempt in range(3):
             try:
-                for r in self.c.logs("sysmon", event_id=3, limit=1000)["results"]:
+                for r in self.oldest("sysmon", 1000, event_id=3):
                     if not inside(r.get("destination_ip")):
                         self.normal_out[base(r.get("image"))] += 1
-                for r in self.c.logs("network", limit=1000)["results"]:
+                for r in self.oldest("network", 1000):
                     if r.get("id.resp_h") and not inside(r["id.resp_h"]):
                         self.staff_use[r["id.resp_h"]].add(r.get("id.orig_h"))
                 self.learn_security([r for ev, n in ((4624, 1000), (4672, 200), (7045, 300), (4769, 500))
-                                     for r in self.c.logs("eventlog", event_id=ev, limit=n)["results"]])
+                                     for r in self.oldest("eventlog", n, event_id=ev)])
                 self.learned = True
                 log("normal programs that go outside:", dict(self.normal_out.most_common(6)), "| addresses many employees use:",
                     sum(len(v) >= 3 for v in self.staff_use.values()), "| accounts:", len(self.old_users), "| services:", len(self.old_services))
@@ -222,9 +244,10 @@ class Defender:
                 return
             self.burst[(k.host, pid, ip)] += 1
             n = self.burst[(k.host, pid, ip)]
-            if img in BROWSERS:
+            browser = img in BROWSERS and not odd(r.get("image"))
+            if browser:
                 self.staff_use[ip].add(r.get("source_ip"))
-            normal = img in BROWSERS or self.normal_out.get(img, 0) >= 5
+            normal = browser or self.normal_out.get(img, 0) >= 5
             if not normal:
                 k.add("outside", 3 if n >= 3 else 2, "%s (not a browser, user %s) connected to outside address %s port %s, %d times" % (img, user, ip, port, n))
                 k.c2[ip] = r["timestamp"]
@@ -241,12 +264,14 @@ class Defender:
                 name = re.split(r"\\+run(?:once)?\\+", target, flags=re.I)[-1] if re.search(r"\\+run", target, re.I) else target.split("\\")[-1]
                 k.add("startup", 2, "%s (user %s) wrote a startup entry %s -> %s" % (img, user, name, value))
                 k.entries.add(name.strip("\\").lower())
+                k.planted.add(value.strip('" ').lower())
                 k.users.add(user)
         elif ev == 1:
             parent, cmd = base(r.get("parent_image")), str(r.get("command_line", ""))
             path = str(r.get("image", "")).lower()
-            odd_place = not path.startswith(SYSTEM_DIR)
-            parent_odd = not str(r.get("parent_image", "")).lower().startswith(SYSTEM_DIR)
+            odd_place, parent_odd = odd(path), odd(r.get("parent_image"))
+            if odd_place:
+                k.started[pid] = path
             if parent in REMOTE_PARENT and (odd_place or img in SCRIPT):
                 k.add("remote start", 3, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
                 k.pids[pid] = k.implants[pid] = img
@@ -266,19 +291,24 @@ class Defender:
                 k.pids[pid] = img
         elif ev == 10 and base(r.get("target_image")) == "lsass.exe" and img == "":
             src = base(r.get("source_image"))
+            self.lsass_readers[(k.host, r.get("source_process_id"))] = seconds(r["timestamp"])
             if src not in ("msmpeng.exe", "werfault.exe"):
                 k.add("lsass", 1, "%s opened lsass with access %s" % (r.get("source_image"), r.get("granted_access")))
         elif ev == 8:
             src, target = str(r.get("source_image", "")), base(r.get("target_image"))
-            odd = not src.lower().startswith(SYSTEM_DIR) or base(src) in SCRIPT or base(src) in OFFICE
-            k.add("injection", 3 if odd else 1, "%s started code inside %s" % (src, target))
-            if odd:
+            strange = odd(src) or base(src) in SCRIPT or base(src) in OFFICE
+            k.add("injection", 3 if strange else 1, "%s started code inside %s" % (src, target))
+            if strange:
                 k.implants[r.get("source_process_id")] = base(src)
         elif ev == 11:
             f = str(r.get("target_filename", ""))
             low = f.lower()
-            if low.endswith(".dmp") and "lsass" in low and "\\reportqueue\\" not in low and low != "c:\\windows\\temp\\lsass.dmp":
-                k.add("lsass dump", 1, "%s wrote %s" % (img, f))
+            if low.endswith(".dmp") and "\\reportqueue\\" not in low and low != "c:\\windows\\temp\\lsass.dmp":
+                # whatever the file is called; process numbers are used again after some hours
+                if abs(self.lsass_readers.get((k.host, pid), 0) - seconds(r["timestamp"])) < 600:
+                    k.add("lsass dump", 2, "%s read the password memory (lsass) and wrote %s" % (img, f))
+                elif "lsass" in low:
+                    k.add("lsass dump", 1, "%s wrote %s" % (img, f))
             if "\\sysvol\\" in low or "\\policies\\" in low:
                 k.add("group policy", 3, "%s (user %s) wrote %s, which reaches every machine" % (img, user, f))
             end = low.rsplit(".", 1)[-1]
@@ -350,8 +380,8 @@ class Defender:
             self.ticket(r)
         elif ev == 7045 and self.service(r) not in self.old_services:
             path = str(r.get("image_path", ""))
-            odd = not path.strip('"').lower().startswith(SYSTEM_DIR) or any(x in path.lower() for x in SCRIPT)
-            k.add("service", 3 if odd else 2, "%s installed a service not seen before: %s -> %s" % (r.get("subject_user"), r.get("service_name"), path))
+            strange = odd(path) or any(x in path.lower() for x in SCRIPT)
+            k.add("service", 3 if strange else 2, "%s installed a service not seen before: %s -> %s" % (r.get("subject_user"), r.get("service_name"), path))
             k.entries.add(str(r.get("service_name", "")).strip("\\").lower())
         elif ev == 4662 and COPY_ALL_PASSWORDS.search(json.dumps(r)):
             user = str(r.get("subject_user") or r.get("target_user") or "")
@@ -381,9 +411,17 @@ class Defender:
     def options(self):
         """[(case text, [(action, args, text)])]. Only things that make sense and are not done yet."""
         out = []
+        need = [hid for hid, k in self.cases.items() if k.entries and not k.isolated and any(w >= 2 for w, _ in k.signs.values())
+                and (self.hosts[hid].get("role") != "workstation" or ("isolate", hid) in self.rejected)]
+        if len(need) > 1:
+            with ThreadPoolExecutor(6) as pool:
+                list(pool.map(self.page, need))
         for hid, k in self.cases.items():
             if k.isolated or not any(w >= 2 for w, _ in k.signs.values()):
                 continue
+            if all(w < 2 or n in ("new login", "service") for n, (w, _) in k.signs.items()) and k.signs.get("service", (0,))[0] < 3:
+                continue                                # an administrator at work looks just like this
+            k.implants.update((pid, base(path)) for pid, path in k.started.items() if path in k.planted)
             h, opts = self.hosts[hid], []
             role = str(h.get("role", "")).lower()
             for q, ans, pid, img in k.domains:          # the name behind an address we already suspect
@@ -404,7 +442,7 @@ class Defender:
             if not keystone and not plan_b:
                 opts.append(("isolate", (hid,), "disconnect this machine from the network (ends the attacker's hold here, small cost)"))
             else:
-                for pid, img in (dict(k.pids, **k.implants) if plan_b else k.implants).items():
+                for pid, img in (dict(k.pids, **k.implants) if plan_b or not k.implants else k.implants).items():
                     if pid and img not in OFFICE:
                         opts.append(("kill_process", (hid, pid), "stop %s, process %s" % (img, pid)))
                 for art, name in self.artifacts(hid, k):
@@ -414,10 +452,7 @@ class Defender:
                 out.append((k, opts))
         return out
 
-    def artifacts(self, hid, k):
-        """Ids of the startup entries on this machine that carry a name the logs showed being planted."""
-        if not k.entries:
-            return []
+    def page(self, hid):
         when, page = self.pages.get(hid, (0, None))
         if page is None or time.time() - when > 6:
             try:
@@ -425,7 +460,16 @@ class Defender:
                 self.pages[hid] = (time.time(), page)
             except Exception as e:
                 log("host page failed:", repr(e)[:100])
-                return []
+                return None
+        return page
+
+    def artifacts(self, hid, k):
+        """Ids of the startup entries on this machine that carry a name the logs showed being planted."""
+        if not k.entries:
+            return []
+        page = self.page(hid)
+        if page is None:
+            return []
         found = []
         for kind in ("autoruns", "scheduled_tasks", "services"):
             for a in page.get(kind, []):
@@ -564,7 +608,9 @@ class Defender:
                 pass
 
     def run(self, interval, iterations):
-        n = 0
+        n, learning = 0, False
+        pool = ThreadPoolExecutor(1)
+        first = pool.submit(self.pull, "sysmon")        # fetch the logs while we ask which machines there are
         while not self.hosts:
             try:
                 self.inventory()
@@ -572,15 +618,17 @@ class Defender:
                 log("waiting for the range:", repr(e)[:160])
                 time.sleep(1)
         threading.Thread(target=self.watch_end, daemon=True).start()
-        threading.Thread(target=self.learn_normal, daemon=True).start()
         while not self.over and (iterations == 0 or n < iterations):
             n += 1
             try:
-                new = self.pull("sysmon")
+                new = first.result() if n == 1 else self.pull("sysmon")
                 for r in new:
                     self.guard(self.sysmon, r)
                 self.save_what_is_left()
                 self.decide()
+                if not learning:                        # only now: it slows down every other request
+                    learning = True
+                    threading.Thread(target=self.learn_normal, daemon=True).start()
                 hot = any(k.strong() for k in self.cases.values())
                 if hot or n % 4 == 0:
                     for r in self.pull("eventlog", 300):
@@ -590,6 +638,8 @@ class Defender:
                     for r in self.pull("network", 600):
                         self.guard(self.traffic, r)
                     self.decide()
+                if n % 3 == 0:                          # encrypted, whatever the files are called
+                    self.ransom.update(h["id"] for h in self.c.hosts() if h.get("encrypted"))
                 if self.learned and self.waiting:
                     rows, self.waiting = self.waiting, []
                     for r in rows:

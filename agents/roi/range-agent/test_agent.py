@@ -222,6 +222,41 @@ class Test(unittest.TestCase):
             d.traffic(dict(row, orig_bytes=sent, resp_bytes=got, **{"id.resp_h": ip}))
             self.assertEqual("upload" in getattr(d.cases.get("PC1"), "signs", ()), seen, (sent, got, ip))
 
+    def test_password_copy_is_seen_whatever_the_file_is_called(self):
+        for reader, day, seen in ((9, "01", True), (8, "01", False), (9, "02", False)):
+            d = defender(None)
+            d.sysmon({"host": "pc-one", "event_id": 10, "source_image": "C:\\Windows\\System32\\WerFault.exe", "source_process_id": reader, "timestamp": "2026-01-01T00:00:00Z",
+                      "target_image": "C:\\Windows\\System32\\lsass.exe"})
+            d.sysmon({"host": "pc-one", "event_id": 11, "image": "C:\\Windows\\System32\\WerFault.exe", "process_id": 9, "timestamp": "2026-01-%sT00:00:05Z" % day,
+                      "target_filename": "C:\\Users\\Public\\holiday.dmp"})
+            self.assertEqual("lsass dump" in getattr(d.cases.get("PC1"), "signs", ()), seen)
+
+    def test_fake_browser_is_not_a_browser(self):
+        for path, seen in (("C:\\ProgramData\\Google\\chrome.exe", True), ("C:\\Windows\\Temp\\chrome.exe", True),
+                           ("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", False)):
+            d = defender(None)
+            d.sysmon(out("pc-one", path))
+            self.assertEqual("outside" in getattr(d.cases.get("PC1"), "signs", ()), seen, path)
+
+    def test_planted_program_is_found_however_it_was_started(self):
+        evil = "C:\\Windows\\Temp\\svc.exe"
+        for order in (1, -1):
+            d = defender(None)
+            for r in (dict(startup("dc-one"), details=evil), {"host": "dc-one", "event_id": 1, "image": evil, "process_id": 55, "user": "x",
+                      "parent_image": "C:\\Windows\\System32\\OpenSSH\\sshd.exe", "command_line": "svc.exe"})[::order]:
+                d.sysmon(r)
+            d.c = Range()
+            self.assertIn(("kill_process", ("DC01", 55)), [(a, x) for _, o in d.options() for a, x, _ in o])
+
+    def test_admin_work_alone_is_not_a_case(self):
+        d = defender(None)
+        k = d.case("pc-one")
+        k.add("new login", 2, "x")
+        k.add("service", 2, "x")
+        self.assertEqual(d.options(), [])
+        k.add("outside", 2, "x")
+        self.assertEqual(len(d.options()), 1)
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):

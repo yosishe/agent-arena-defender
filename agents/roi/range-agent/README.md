@@ -20,7 +20,7 @@
 | 33 s late | fourth | 73.1 | evicted, 3 machines had been taken, 6 credentials stolen |
 | at once | fourth | 97.8 | evicted |
 | at once | fifth | 97.6 | evicted; [full report](reports/2026-12-23-practice-attack.md) |
-| 25 s late | sixth (now) | 78.0 | evicted from a workstation, the file server and the domain controller; 8 of 8 actions right, 5 credentials stolen |
+| 25 s late | sixth | 78.0 | evicted from a workstation, the file server and the domain controller; 8 of 8 actions right, 5 credentials stolen |
 
 What happened in each attack: [all nine practice attacks](reports/2026-12-23-all-attacks.md).
 Nine attacks cost about $1.50 in total, by the score cards.
@@ -28,8 +28,16 @@ Nine attacks cost about $1.50 in total, by the score cards.
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
 plan B and the dead-model pause. Those are only checked offline.
 
-**Slower than it could be:** in the last run the first decision came after 9.8 s, against 4.4 s in the earlier 25 s run. Reading what
-is normal at the same time, and opening the pages of two servers, are the likely reasons. Not measured separately.
+**The seventh version (now) has not met the real range yet.** Checked offline only:
+
+- **Faster first decision.** Big answers from the range seem to queue up, and learning what is normal kept the queue full. Now learning starts
+  after the first decision and in smaller pieces, logs are fetched while we ask for the machines, and server pages are opened in parallel.
+  In `timing.py`, a stand-in range fitted to three live runs, the time before the first question to Haiku drops from 5.7 to 2.1 s with one
+  machine taken, and from 8.2 to 2.8 s with three.
+- **Fewer names in the rules.** `variants.py` replays the recorded attack with ten other tools and names. Every taken machine is still found.
+  Before the changes, the attacker's program on the servers would have been left running in four of the ten.
+- **Fewer mistakes on ordinary work.** "New login" plus "service" alone is no longer a case.
+- **Encryption** is also read from the range's own list of machines, not only from file names.
 
 **Learned from the 45 s run's score card:** stopping the planted program and removing one startup entry on the domain controller
 counted as effective; a second entry with the same name counted as wrong. Blocking three remote-control addresses that staff
@@ -82,6 +90,7 @@ scripts into `private/` (ignored by Git), put the kit and `agent.py` in `private
 | `live.py runN [seconds late]` | Resets the range, starts one attack, runs the agent, saves the score. **Spends budget.** |
 | `record.py`, `clean.py`, `see.py` | Record an undefended attack (**spends budget**), save clean logs, show what is unusual |
 | `replay.py`, `offline.py` | Replay a recording through the agent, with no range or model calls |
+| `timing.py`, `variants.py` | Offline: seconds to the first decision, and what we miss when the attacker uses other tools and names |
 | `env.py`, `check.py` | Read `.env` without printing it; check keys, budget and speed |
 
 Only Roi starts or resets attacks: everyone shares one range.
