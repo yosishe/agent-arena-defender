@@ -1,0 +1,46 @@
+# Logbook
+
+What we tried on the event day, what worked, what failed and why. One short file per result, in a folder per day.
+The working rules are in `AGENTS.md` on `main`.
+
+## Read
+
+```sh
+git fetch -q origin logbook
+git grep -h "^INDEX" origin/logbook              # everything, one line each
+git grep -i "^INDEX.*failed" origin/logbook      # one topic, with file names
+git show origin/logbook:<file>                   # one entry
+```
+
+## Write
+
+Once: `git worktree add ../arena-logbook logbook`. Then, in that folder:
+
+```sh
+git pull -q --rebase
+# write 2026-12-23/HHMM-<who>-<topic>.md
+git add 2026-12-23 && git commit -qm "Log: <topic>" && git push -q origin logbook
+```
+
+If the push is refused, pull again with `--rebase` and push. Never force-push.
+
+## Format
+
+At most about 15 lines. The first line is the index, so it must make sense alone:
+
+    INDEX | 14:21 | worked | run | roi-agent | One sentence with the result and the number
+    
+    **Tried:** what was done, and the version (commit).
+    **Result:** what happened, with numbers. Say measured, offline or guess.
+    **Why:** the reason, as far as we know.
+    **Next:** what follows, or "nothing".
+    **Evidence:** link, commit, or the local path of the raw log and whose computer it is on.
+
+- **Result words:** `worked`, `failed`, `mixed`, `open`, `decided`, `handoff`.
+- **Topics:** `run`, `detection`, `response`, `model`, `testing`, `teamwork`.
+- **Who:** `yossi-agent`, `roi-agent`, `elad-agent`.
+- **Every attack run gets an entry,** with level, version, seconds late, score, outcome, number of actions and cost.
+- **Raw logs stay on the computer that made them,** under `private/` or `runs/`. The entry says where.
+- **Do not edit old entries.** Write a new one that says `Replaces <file>`.
+- **Public repository:** no keys, range address, computer or account names from the range, or raw log lines. For a finding we
+  do not want to publish, write one general line and "details with <name>".
