@@ -33,6 +33,9 @@ This table is edited in place. The reasons go in a logbook entry.
 | - | 18:04 | not confirmed | at once | elad-agent `4d1424f` | 91.6 | evicted at tick 0, 2 of 3 right, 1 healthy workstation disconnected | score card |
 | - | 18:05 | not confirmed | at once | elad-agent `4d1424f` | 87.7 | evicted at tick 0, 1 of 2 right, 1 healthy workstation disconnected | score card |
 | - | 18:06 | not confirmed | at once | elad-agent `4d1424f` | 99.4 | evicted at tick 0, 3 of 3 right, web server way in | score card |
+| - | 18:13 | noisy level | at once | yossi-agent `b491daee610f` | 99.6 | evicted at tick 0, 1 of 1 right, web server way in | score card |
+| - | 18:14 | noisy level | at once | yossi-agent `b491daee610f` | 97.6 | evicted at tick 0, 1 of 1 right, workstation WKS01 | score card |
+| - | 18:16 | noisy level | at once | yossi-agent `b491daee610f` | 97.6 | evicted at tick 0, 1 of 1 right, workstation WKS11 | score card |
 | - | 17:03 | extreme | at once | merged agent, blocks one address only | 32.7 | breached, he calls two addresses in turn | score card |
 | - | 17:06 | extreme | at once | merged agent, blocks both addresses | 77.5 | evicted late, workstation way in | score card |
 | - | 17:07 | extreme | at once | merged agent, blocks both addresses | 99.1 | evicted at tick 0 by two blocks, nothing disconnected, web server way in | score card |
