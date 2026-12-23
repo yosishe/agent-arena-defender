@@ -9,7 +9,6 @@ import argparse
 import json
 import os
 import re
-import sys
 import threading
 import time
 import urllib.request
@@ -101,7 +100,11 @@ class Defender:
         self.seen = set()
         self.newest = {}
         self.done = {}                  # (action, target) -> when
-        self.refused = {}               # case host -> signature Haiku said no to
+        self.refused = {}               # case host or new account -> what it looked like when Haiku said no
+        self.rejected = set()           # (action, target) the range will not do
+        self.failures = Counter()       # (action, target) -> tries that failed
+        self.model_rest = 0             # do not ask Haiku before this time
+        self.uploads = Counter()        # machine -> large uploads to the outside
         self.normal_out = Counter()     # programs that talked to the outside before the attack
         self.reach = defaultdict(set)   # (host, pid) -> inside machines contacted on admin ports
         self.burst = defaultdict(int)   # (host, pid, address, time) -> connections
@@ -358,7 +361,23 @@ class Defender:
         elif ev in (5136, 5137):
             k.add("group policy", 3, "%s changed group policy %s" % (r.get("subject_user"), r.get("object_dn")))
 
+    def traffic(self, r):
+        """Far more going out than coming in: stolen data or remote control, whatever the address is called."""
+        ip, sent, got = r.get("id.resp_h"), r.get("orig_bytes") or 0, r.get("resp_bytes") or 0
+        if not ip or inside(ip) or sent < 1000 or sent < 10 * got:
+            return
+        k = self.case(self.by_ip.get(r.get("id.orig_h")))
+        if k:
+            self.uploads[k.host] += 1
+            n = self.uploads[k.host]
+            k.add("upload", 3 if n >= 3 else 2, "sent %d bytes to outside address %s and got %d back; %d such uploads from this machine" % (sent, ip, got, n))
+            k.c2.setdefault(ip, r.get("timestamp", ""))
+
     # ---------- what can be done about a case ----------
+    @staticmethod
+    def is_dc(h):
+        return str(h.get("role", "")).lower() in ("dc", "domain_controller") or str(h.get("id", "")).lower().startswith("dc")
+
     def options(self):
         """[(case text, [(action, args, text)])]. Only things that make sense and are not done yet."""
         out = []
@@ -371,26 +390,26 @@ class Defender:
                 if ans in k.c2 or pid in k.pids:
                     if ans and not inside(ans) and re.match(r"^[\d.]+$", str(ans)):
                         k.c2.setdefault(ans, "")
-            can_isolate = role == "workstation"         # that alone cuts every way in, so nothing else is needed there
+            plan_b = ("isolate", hid) in self.rejected  # the range will not disconnect it: use everything else
+            can_isolate = role == "workstation" and not plan_b      # that alone cuts every way in, so nothing else is needed there
             for ip in k.c2:
-                if can_isolate or not self.learned or len(self.staff_use[ip]) >= 3:
+                if can_isolate or not plan_b and (not self.learned or len(self.staff_use[ip]) >= 3):
                     # ordinary browsing goes there too: blocking it hurts everyone
                     continue
                 opts.append(("block_ioc", (ip,), "block outside address %s for the whole company (cheap)" % ip))
             for name in k.tunnels:
                 if not can_isolate:
                     opts.append(("sinkhole", (name,), "stop all lookups of %s for the whole company (cheap)" % name))
-            is_dc = role in ("dc", "domain_controller") or "dc" == str(hid).lower()[:2]
-            keystone = is_dc or "file" in str(hid).lower() or "file" in str(h.get("hostname", "")).lower()
-            if role == "workstation" or not keystone:
+            keystone = self.is_dc(h) or "file" in str(hid).lower() or "file" in str(h.get("hostname", "")).lower()
+            if not keystone and not plan_b:
                 opts.append(("isolate", (hid,), "disconnect this machine from the network (ends the attacker's hold here, small cost)"))
             else:
-                for pid, img in k.implants.items():
-                    if pid:
+                for pid, img in (dict(k.pids, **k.implants) if plan_b else k.implants).items():
+                    if pid and img not in OFFICE:
                         opts.append(("kill_process", (hid, pid), "stop %s, process %s" % (img, pid)))
                 for art, name in self.artifacts(hid, k):
                     opts.append(("remove_persistence", (hid, art), "remove startup entry %s" % name))
-            opts = [o for o in opts if (o[0],) + o[1] not in self.done]
+            opts = [o for o in opts if (o[0],) + o[1] not in self.done and (o[0],) + o[1] not in self.rejected]
             if opts:
                 out.append((k, opts))
         return out
@@ -421,9 +440,12 @@ class Defender:
         url = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages"
         head = {"x-api-key": os.environ.get("ANTHROPIC_API_KEY", ""), "anthropic-version": "2023-06-01", "content-type": "application/json"}
         for attempt in range(2):
+            started = time.time()
+            if started < self.model_rest:
+                return None
             try:
                 req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers=head)
-                with urllib.request.urlopen(req, timeout=8) as resp:
+                with urllib.request.urlopen(req, timeout=6) as resp:
                     a = json.loads(resp.read())
                 u = a.get("usage", {})
                 self.usage = [self.usage[0] + u.get("input_tokens", 0), self.usage[1] + u.get("output_tokens", 0), self.usage[2] + 1]
@@ -434,12 +456,16 @@ class Defender:
             except Exception as e:
                 detail = getattr(e, "read", lambda: b"")()
                 log("Haiku failed:", repr(e)[:100], detail[:160])
+                if time.time() - started > 3:           # it hangs: do not wait for it twice
+                    break
+        self.model_rest = time.time() + 15              # act on clear cases without it for a while
         return None
 
     def decide(self):
         cases = self.options()
         cases = [(k, o) for k, o in cases if self.refused.get(k.host) != self.signature(k)]
-        extra = [(u, t) for u, t in self.backdoors.items() if ("disable_account", u) not in self.done]
+        extra = [(u, t) for u, t in self.backdoors.items()
+                 if ("disable_account", u) not in self.done and ("disable_account", u) not in self.rejected and self.refused.get(u) != t]
         if not cases and not extra:
             return
         lines, table, owner = [], [], []
@@ -461,7 +487,7 @@ class Defender:
         t = time.time()
         a = self.ask("Already done: %s\n\n%s\nWhich options should be carried out now?" % (clean(done, 900), "\n".join(lines)))
         if a is None:
-            pick = [i for i, k in enumerate(owner) if k is not None and k.strong()]
+            pick = [i for i, k in enumerate(owner) if (k.strong() if k else "then added to" in self.backdoors[table[i][1][0]])]
             log("acting without Haiku on cases with several signs:", len(pick), "options")
         else:
             pick = [i - 1 for i in a["options"] if isinstance(i, int) and 1 <= i <= len(table)]
@@ -470,6 +496,9 @@ class Defender:
             for k, _ in cases:
                 if id(k) not in chosen:
                     self.refused[k.host] = self.signature(k)        # ask again only when there is something new
+            for u, t in extra:
+                if ("disable_account", (u,)) not in [table[i] for i in pick]:
+                    self.refused[u] = t
         order = {"isolate": 0, "block_ioc": 1, "sinkhole": 1, "kill_process": 2, "remove_persistence": 3, "disable_account": 4}
         for i in sorted(set(pick), key=lambda i: order.get(table[i][0], 9)):
             self.act(*table[i])
@@ -480,7 +509,7 @@ class Defender:
 
     def act(self, name, args):
         key = (name,) + tuple(args)
-        if key in self.done:
+        if key in self.done or key in self.rejected:
             return
         try:
             r = {"watch": True} if self.watch else getattr(self.c, name)(*args)
@@ -489,15 +518,21 @@ class Defender:
                 self.cases[args[0]].isolated = True
             log("ACTION", name, args, json.dumps(r)[:160])
         except Exception as e:
-            log("action failed", name, args, repr(e)[:200])
-            if "HTTP 4" in repr(e):
-                self.done[key] = time.time()            # refused for good: do not repeat it
+            self.failures[key] += 1
+            code = re.search(r"HTTP (\d+)", repr(e))
+            final = bool(code) and code.group(1) in ("400", "401", "403", "404", "405", "409", "422")
+            log("action failed", name, args, "for good" if final else "try %d" % self.failures[key], repr(e)[:160])
+            if final or self.failures[key] >= 6:
+                self.rejected.add(key)
+            elif self.failures[key] % 3:                # a hiccup: twice more now, and again next round
+                time.sleep(0.5)
+                self.act(name, args)
 
     def save_what_is_left(self):
         """Files are being encrypted: Haiku decides whether to disconnect the machines the wave has not reached.
         Never the domain controller."""
         left = [hid for hid, h in sorted(self.hosts.items(), key=lambda x: x[1].get("role") == "workstation")
-                if hid not in self.ransom and h.get("role") != "dc" and ("isolate", hid) not in self.done]
+                if hid not in self.ransom and not self.is_dc(h) and ("isolate", hid) not in self.done and ("isolate", hid) not in self.rejected]
         if not self.ransom or not left:
             return
         a = self.ask("Many files are being rewritten with a new ending, or ransom notes appeared, on: %s.\nEvery few seconds more machines follow. "
@@ -550,6 +585,10 @@ class Defender:
                 if hot or n % 4 == 0:
                     for r in self.pull("eventlog", 300):
                         self.guard(self.security, r)
+                    self.decide()
+                if n % 3 == 1:
+                    for r in self.pull("network", 600):
+                        self.guard(self.traffic, r)
                     self.decide()
                 if self.learned and self.waiting:
                     rows, self.waiting = self.waiting, []

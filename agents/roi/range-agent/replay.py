@@ -6,6 +6,7 @@ class NoCalls:
 HP=json.loads(open(f"../runs/run1/hosts0.jsonl").readline())
 OLD={"4624":1000,"4672":200,"7045":300,"4769":300}   # as many old lines as the agent reads; the rest is judged
 past=lambda ev: json.load(open(f"../baseline/eventlog-{ev}.json"))
+past_net=lambda: json.load(open("../baseline/network-None.json"))
 def fresh():
     d=agent.Defender(NoCalls(),"none",True)
     for h in HP.values():
@@ -18,6 +19,7 @@ if __name__=="__main__":
     for r in rows:
         if r["kind"]=="sysmon": d.sysmon(r)
         elif r["kind"]=="eventlog": d.security(r)
+        elif r["kind"]=="network": d.traffic(r)
         for h,k in d.cases.items():
             s=(tuple(k.signs),tuple(k.c2))
             if k.signs and last.get(h)!=s and len(d.ransom)<1: last[h]=s; print(r["timestamp"][8:19],h,"STRONG" if k.strong() else "weak",k.weight(),list(k.signs),list(k.c2))
@@ -30,4 +32,6 @@ if __name__=="__main__":
     for f in ("4698","7045","4624","4769"):
         for r in past(f)[OLD.get(f,0):]: q.security(r); n+=1
     print("normal lines",n,"-> strong cases",[ (h,list(k.signs)) for h,k in q.cases.items() if k.strong()],"asked about",len(q.options()))
+    for r in past_net(): q.traffic(r); n+=1
+    print("with network lines",n,"asked about",len(q.options()))
     import collections; print(collections.Counter(s for k in q.cases.values() for s in k.signs))

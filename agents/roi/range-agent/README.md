@@ -19,18 +19,22 @@
 | 45 s late | third | 25.2 | encryption had begun; 21 of 31 machines saved |
 | 33 s late | fourth | 73.1 | evicted, 3 machines had been taken, 6 credentials stolen |
 | at once | fourth | 97.8 | evicted |
-| at once | fifth (now) | 97.6 | evicted; [full report](reports/2026-12-23-practice-attack.md) |
+| at once | fifth | 97.6 | evicted; [full report](reports/2026-12-23-practice-attack.md) |
+| 25 s late | sixth (now) | 78.0 | evicted from a workstation, the file server and the domain controller; 8 of 8 actions right, 5 credentials stolen |
 
-Eight attacks cost about $1.20 in total, by the score cards.
+Nine attacks cost about $1.50 in total, by the score cards.
 
-**Not tested live:** `extreme` and `stinger`; cleaning the file server; the current rescue step (Haiku decides, machines
-isolated in parallel). Those are only checked offline.
+**Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
+plan B and the dead-model pause. Those are only checked offline.
+
+**Slower than it could be:** in the last run the first decision came after 9.8 s, against 4.4 s in the earlier 25 s run. Reading what
+is normal at the same time, and opening the pages of two servers, are the likely reasons. Not measured separately.
 
 **Learned from the 45 s run's score card:** stopping the planted program and removing one startup entry on the domain controller
 counted as effective; a second entry with the same name counted as wrong. Blocking three remote-control addresses that staff
 also use counted as effective too, so rule 4 above is probably too strict about addresses. Not changed or tested yet.
 
-## Warning signs added from MITRE ATT&CK (fifth version; the one live run ended before they were needed)
+## Warning signs added from MITRE ATT&CK (fifth version)
 
 | Sign | Technique | What counts |
 |---|---|---|
@@ -44,8 +48,15 @@ also use counted as effective too, so rule 4 above is probably too strict about 
 
 "Never seen before" is learned from the oldest log pages at the start (about 6 s, in the background). One sign alone is never acted
 on without Haiku. Checked offline: no false alarm in 22,900 normal lines, and in the recorded attack "new login" marks exactly the
-two logins the attacker made. The other signs did not occur in our recording, so they are tested only on made-up lines, and the
+two logins the attacker made. In the last live run "new login" marked two of the three taken machines and no others. The other signs did not occur in our recording, so they are tested only on made-up lines, and the
 field names in those lines are partly guesses.
+
+## Added after the review of the fifth version
+
+- An action that fails for a moment is tried again. If the range refuses to disconnect a machine, the agent cleans it instead.
+- When Haiku fails, it is left alone for 15 s; clear cases and a new administrator account are handled without it.
+- **Upload sign (T1041):** at least 1,000 bytes out and 10 times more out than in. In the last live run it marked the three taken
+  machines and no others.
 
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 

@@ -13,6 +13,7 @@ sys.path.insert(0, str(HERE))
 import agent  # noqa: E402
 
 agent.log = lambda *a: None
+agent.time.sleep = lambda s: None
 HOSTS = [("PC1", "pc-one", "workstation"), ("PC2", "pc-two", "workstation"), ("SRV-FILE", "files", "fileserver"), ("DC01", "dc-one", "dc")]
 PAGE = {"autoruns": [{"artifact_id": "a1", "name": "\\Vendor\\Updater"}], "scheduled_tasks": [], "services": []}
 PS = "C:\\Windows\\System32\\powershell.exe"
@@ -29,6 +30,29 @@ def defender(answer):
                      + [dict(event_id=4672, target_user="boss"), dict(event_id=7045, service_name="Upd", image_path="C:\\Windows\\upd.exe", subject_user="boss"),
                         dict(event_id=4769, service_name="OLD/app", ticket_encryption="0x17")])
     d.ask = lambda text: answer
+    return d
+
+
+class Range:
+    """Answers actions with the given HTTP errors, one after the other, and then normally."""
+    def __init__(self, **errors):
+        self.errors, self.calls = errors, []
+
+    def host(self, h):
+        return PAGE
+
+    def __getattr__(self, name):
+        def call(*args):
+            self.calls.append((name,) + args)
+            if self.errors.get(name):
+                raise client.RangeError("POST /actions -> HTTP %d" % self.errors[name].pop(0))
+            return {"ok": True}
+        return call
+
+
+def live(answer, **errors):
+    d = defender(answer)
+    d.watch, d.c = False, Range(**errors)
     return d
 
 
@@ -137,6 +161,66 @@ class Test(unittest.TestCase):
         d.learned = False
         d.security({"host": "dc-one", "event_id": 4624, "target_user": "boss", "ip_address": "10.0.0.1", "logon_type": 3})
         self.assertEqual((len(d.waiting), d.cases.get("PC1")), (1, None))
+
+    def test_a_hiccup_does_not_lose_the_machine(self):
+        for errors in ([429], [503, 503], [429] * 4):
+            d = live(None, isolate=list(errors))
+            for r in (out("pc-one", PS), startup("pc-one")):
+                d.sysmon(r)
+            d.decide()
+            d.decide()
+            self.assertIn(("isolate", "PC1"), d.done, errors)
+
+    def test_plan_b_when_isolation_is_refused(self):
+        d = live(None, isolate=[403])
+        for r in (out("pc-one", PS), startup("pc-one")):
+            d.sysmon(r)
+        d.decide()
+        d.decide()
+        self.assertEqual(set(d.done), {("block_ioc", "203.0.113.5"), ("kill_process", "PC1", 7), ("remove_persistence", "PC1", "a1")})
+        self.assertEqual(sum(c[0] == "isolate" for c in d.c.calls), 1)
+
+    def test_new_admin_is_disabled_without_haiku_but_not_every_new_account(self):
+        dc = {"host": "dc-one", "subject_user": "boss"}
+        for joins, expected in ((True, {("disable_account", "evil")}), (False, set())):
+            d = live(None)
+            d.security(dict(dc, event_id=4720, target_user="evil"))
+            if joins:
+                d.security(dict(dc, event_id=4732, member="evil", group="Administrators"))
+            d.decide()
+            self.assertEqual(set(d.done), expected)
+
+    def test_haiku_is_asked_once_about_an_account_it_cleared(self):
+        d, asked = live(None), []
+        d.ask = lambda text: asked.append(text) or {"options": [], "why": ""}
+        d.security({"host": "dc-one", "subject_user": "boss", "event_id": 4720, "target_user": "evil"})
+        d.decide()
+        d.decide()
+        self.assertEqual(len(asked), 1)
+
+    def test_dead_model_is_left_alone_for_a_while(self):
+        d, calls, real = live(None), [], agent.urllib.request.urlopen
+        del d.ask
+        agent.urllib.request.urlopen = lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(OSError("down"))
+        try:
+            self.assertEqual([d.ask("x") for _ in range(5)], [None] * 5)
+        finally:
+            agent.urllib.request.urlopen = real
+        self.assertEqual(len(calls), 2)
+
+    def test_rescue_spares_the_dc_whatever_its_role_is_called(self):
+        d = live(None)
+        d.hosts["DC01"]["role"], d.ransom = "domain_controller", {"PC1"}
+        d.save_what_is_left()
+        self.assertNotIn(("isolate", "DC01"), d.c.calls)
+
+    def test_upload_sign(self):
+        row = {"id.orig_h": "10.0.0.1", "id.resp_h": "203.0.113.5"}
+        for sent, got, ip, seen in ((30000, 148, "203.0.113.5", True), (8848, 5000, "203.0.113.5", False), (512, 0, "203.0.113.5", False),
+                                    (30000, 148, "10.0.0.3", False)):
+            d = defender(None)
+            d.traffic(dict(row, orig_bytes=sent, resp_bytes=got, **{"id.resp_h": ip}))
+            self.assertEqual("upload" in getattr(d.cases.get("PC1"), "signs", ()), seen, (sent, got, ip))
 
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
