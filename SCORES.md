@@ -24,6 +24,7 @@ This table is edited in place. The reasons go in a logbook entry.
 | 17 | 15:15 | very_hard | at once | 10 | 97.8 | evicted at tick 0, first action at 5.8 s, no credentials stolen | score card |
 | 18 | 15:17 | very_hard | 25 s late | 10 (`d5b7cec`) | 84.1 | evicted from 2 machines, 2 of 2 right, credentials cost 10 points | score card |
 | 19 | 15:21 | very_hard | at once | 10 with the ordinary-files fix (`120f1b1`) | 97.8 | evicted at tick 0, first action at 5.6 s, 1 of 1 right, no credentials stolen | score card |
+| 20 | 15:25 | very_hard, not confirmed | - | exploration, no agent | - | nobody stopped it; 29 of 31 machines encrypted after 125 s | recording |
 
 **Complete:** Roi's side has no other runs. One reset at about 13:52 failed with a server error, so no attack started. The level is the
 one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50.
