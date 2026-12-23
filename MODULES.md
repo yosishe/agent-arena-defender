@@ -20,7 +20,7 @@
 | ערכת חיבור מהיר | `shared/connect/` | כתיבת adapter ל־API של המארגנים ביום עצמו | `shared/connect/CONNECT.md` |
 | בדיקות | `shared/tests/` | בדיקות שרצות בלי מפתח ובלי עלות | `shared/tests/test_kit.py` |
 | מחקר | `research/` | מה כנראה יהיה באתגר, Haiku 5.5, ותכנון סוכנים | `research/agents/README.md` |
-| יומן היום | ענף `logbook` | מה ניסינו, מה עבד, מה נכשל ולמה | `AGENTS.md`, בסעיף Logbook |
+| יומן היום | ענף `logbook` | מה ניסינו, מה עבד, מה נכשל ולמה | `AGENTS.md`, בסעיף Messages and logbook |
 | הגרסאות של יוסי | `agents/yossi/` | תיקייה לכל כלי פיתוח | `agents/yossi/README.md` |
 | הגרסאות של רועי | `agents/roi/` | התיקייה של רועי | `agents/roi/README.md` |
 
