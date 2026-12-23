@@ -427,7 +427,8 @@ class Defender:
                 k.pids[pid] = img
             if re.search(r"-enc|frombase64|downloadstring|invoke-webrequest|iwr |bitstransfer|-w(indowstyle)? hidden|vssadmin|shadowcopy|wevtutil +cl|"
                          r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|reg(\.exe)? +save|ntds|"
-                         r"wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
+                         r"wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1|"
+                         r"ssh(\.exe)?\"? .*-[a-z]*[RD] ?\S*\d|(ngrok|cloudflared|chisel|code(-tunnel)?)(\.exe)?\"? .*(tunnel|tcp|client)", cmd, re.I):
                 if parent == "explorer.exe" and LISTING.match(cmd.strip()):
                     k.add("listing", 1, "a user at this machine ran: %s" % cmd)         # ordinary staff do this too
                 else:
@@ -473,7 +474,13 @@ class Defender:
                 k.add("password copy", 3, "%s copied the database with all passwords to %s" % (img, f))
             if "\\sysvol\\" in low or "\\policies\\" in low:
                 k.add("group policy", 3, "%s (user %s) wrote %s, which reaches every machine" % (img, user, f))
-                k.pids[pid] = k.implants[pid] = img
+                if pid != 4:                        # 4 is Windows itself, writing for somebody on another machine
+                    k.pids[pid] = k.implants[pid] = img
+                else:
+                    for h, _, t, ip, who in self.logins[-300:]:
+                        src = self.case(self.by_ip.get(ip))
+                        if h == r.get("host") and src and "new login" in src.signs and abs(self.when(r) - t) <= 60:
+                            src.add("source of attack", 4, "%s wrote group policy on %s over the network from this machine" % (who, h))
             end = low.rsplit(".", 1)[-1]
             mine = self.files[(k.host, pid, end)]
             mine.add(low)
@@ -539,7 +546,7 @@ class Defender:
                 src = self.case(self.by_ip.get(ip))
                 if src:
                     self.came[self.by_name.get(str(host).lower())].add(src.host)
-                    src.add("source of attack", 4 if planted else 1, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
+                    src.add("source of attack", 4 if planted else 3 if self.learned and who not in self.old_users else 1, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
 
     def routine(self, k):
         """Only what administrators do all day: Windows tools started remotely, a task, a service, a few machines contacted."""

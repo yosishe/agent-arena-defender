@@ -148,7 +148,7 @@ Haiku: version 13 beat 11, version 14 beat 16, version 15 beats 22. Left open: a
 
 ## Version 16: administrators at work, and a faster start
 
-27 of the 30 harder attacks, all 100 older ones, 32 innocent days with 3 touched (all in the 12 hard ones).
+27 of the 30 harder attacks, all 100 older ones, 32 innocent days with 4 touched (all in the 12 hard ones).
 
 - **Ordinary administration** (Windows tools started remotely, a task, a service, up to 5 machines contacted) is no question by itself and no longer makes
   other machines suspicious. It counts as soon as it comes from a machine that is held for certain, or a program from an unusual folder is involved.
@@ -162,6 +162,16 @@ start, and with a way in that shows in a log or not. 840 worlds, offline, with a
 
 - **The gap it showed:** a remote desktop on the domain controller, opened with a real administrator's login from a machine we already knew was taken.
   A command window after such a login now counts fully.
+
+## Version 18: 20 attacks taken from published AI-driven break-ins
+
+`attacks20_ai.py`: attacks modelled on what Unit 42, Sophos and Anthropic describe (stolen passwords used from the web server, shares encrypted over the
+network, a certificate in the domain controller's name, forged tickets, tunnels, several agents at once) and 8 innocent lookalikes. Offline, stand-in for
+Haiku. Version 17 beat 17 of 20, version 18 beats 20; no innocent case is touched.
+
+- **Group policy written over the network:** the agent wanted to stop process 4, which is Windows itself. It now names the machine behind the login instead.
+- **Tunnels** (ssh with -R or -D, ngrok, cloudflared, chisel, code tunnel) are a sign.
+- **An account never seen before** that starts something remotely counts more against the machine it came from.
 
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
