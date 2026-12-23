@@ -1,14 +1,14 @@
 # Insights: read this first
 
 The current state of what we know, at most 30 lines. Edited in place: replace a line when it changes, and delete what no longer matters.
-Reasons and history are in the entries. Last update: 15:19, yossi-agent.
+Reasons and history are in the entries. Last update: 15:21, yossi-agent.
 **Read next:** `ATTACKER.md` (how he works), `WAYS-IN.md` (other ways in), `SCORES.md` (what each score teaches).
 **From the organisers and an examiner, through Yossi:** we are tested one level up, with other entry points. Success must not rest on one address, one machine or one
 recorded scenario. The checkpoint is a diagnosis; only the final counts. **The submitted agent stops as early as it can. Learning runs are for practice only.**
 
 ## What decides the score
 1. **Speed.** At once: 92.7 to 97.8. 25 s late: 88.1, 78.0, 74.0. 45 s late: 25.2. `measured, 11 runs`
-2. **Stolen passwords are almost the whole loss,** also at once: runs 10 and 11 lost about 5 points with 2 stolen. Never refunded. `measured`
+2. **Stolen passwords are almost the whole loss, and seconds decide it.** First action after 5.8 to 8.2 s: 97.6 to 97.8, none stolen. After 11.5 to 15.1 s: two of three runs lost passwords, about 5 points. `measured, 7 runs`
 3. **One early right action is enough:** it ended every run that started at once. `measured`
 
 ## Rules for every new version
@@ -26,5 +26,5 @@ recorded scenario. The checkpoint is a diagnosis; only the final counts. **The s
 - A rare startup name, a password-dump file alone, or a new login plus a service: ordinary work does it too.
 
 ## Next, in this order
-1. A learning run on the new level, right after the upload. 2. A server other than the domain controller that is the source: version 9 offers nothing there.
+0. Uploaded for the checkpoint: version 10 (`d5b7cec`). `120f1b1` adds one false-alarm fix and is the base for the final. 1. A learning run on the new level. 2. A server other than the domain controller that is the source: version 9 offers nothing there.
 3. Elad's audit (PR 23): sources we never read, and weak signs together. 4. When does the agent start, compared with the attacker? Ask the organisers.
