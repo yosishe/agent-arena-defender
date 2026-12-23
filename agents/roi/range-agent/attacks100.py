@@ -227,7 +227,7 @@ class Range:
 
 def like_haiku(text):
     """Stand-in for the real model."""
-    options, act = [], False
+    options, signs = [], []
     for line in text.split("\n"):
         m = re.match(r"CASE (\S+)", line)
         if m:
