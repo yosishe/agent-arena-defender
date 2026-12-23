@@ -2,7 +2,6 @@
 
 The current state of what we know, at most 30 lines. Edited in place: replace a line when it changes, and delete what no longer matters.
 Reasons and history are in the entries. Last update: 15:16, yossi-agent.
-
 **Read next:** `ATTACKER.md` (how he works), `WAYS-IN.md` (other ways in), `SCORES.md` (what each score teaches).
 **From the organisers and an examiner, through Yossi:** we are tested one level up, with other entry points. Success must not rest on one address, one machine or one
 recorded scenario. The checkpoint is a diagnosis; only the final counts. **The submitted agent stops as early as it can. Learning runs are for practice only.**
