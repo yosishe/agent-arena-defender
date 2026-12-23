@@ -595,6 +595,9 @@ class Defender:
                 for art, name in self.artifacts(hid, k):
                     opts.append(("remove_persistence", (hid, art), "remove startup entry %s" % name))
             opts = [o for o in opts if (o[0],) + o[1] not in self.done and (o[0],) + o[1] not in self.rejected]
+            if not opts and not plan_b and "source of attack" in k.signs and len(k.signs) >= 2 and not self.is_dc(h) and not any(d[1:2] == (hid,) for d in self.done):
+                # the attack comes from this server, but it shows no program to stop: a stolen login. Nothing else ends that
+                opts = [("isolate", (hid,), "disconnect this server from the network (ends the attacker's hold here; its users lose it, so only if it is really the source)")]
             if opts:
                 out.append((k, opts))
         return out
