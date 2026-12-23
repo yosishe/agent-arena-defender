@@ -233,16 +233,13 @@ def like_haiku(text):
         if m:
             signs = []
         elif line.startswith("- "):
-            signs.append(line[2:].split(":")[0].replace(" (RARE)", ""))
+            signs.append(line[2:].split(":")[0])
         elif re.match(r"\d+\. ", line):
             if line.split(". ", 1)[1].startswith("disconnect the ") and "machines that are not" in line:
                 options.append(1)
-            elif len(signs) >= 2 or signs and (signs[0] in HEAVY or "then added to" in signs[0]):
+            elif len(signs) >= 2 or signs and ("(RARE)" in signs[0] or "then added to" in signs[0]):
                 options.append(int(line.split(".")[0]))
     return {"options": options, "why": "stand-in"}
-
-
-HEAVY = {"strange shell", "remote start", "password copy", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack", "encryption", "password theft"}
 
 
 def play(taken, steps):

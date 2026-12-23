@@ -35,7 +35,15 @@ The first nine attacks cost about $1.50 in total, by the score cards.
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
 plan B and the dead-model pause. Those are only checked offline.
 
-**Twelfth version (now): faster, steadier.** Offline only, not run live yet. Times below are from a stand-in with the delays we measured.
+**Thirteenth version (now): ordinary admin work is left alone.** Offline only, not run live yet, not yet checked with the real Haiku.
+
+- **The fault, found by Yosi's agent:** version 12 marked every program started remotely as RARE, so Haiku disconnected machines on which an
+  administrator ran `ipconfig` or an installer (12 of 12 tries), and the management server as well.
+- **The rule now:** a Windows tool started remotely counts fully only when it came from a machine the attacker holds, or, while the login behind
+  it is unknown, when he holds any other machine. An unknown program started remotely always counts fully.
+- **Result with a stand-in for Haiku:** 100 of 100 made-up attacks (with Yosi's first fix alone: 97), 20 innocent days and 4 kinds of admin work untouched.
+
+**Twelfth version: faster, steadier.** Offline only, not run live yet. Times below are from a stand-in with the delays we measured.
 
 | Taken machines | All cleaned, eleventh | All cleaned, twelfth |
 |---|---|---|

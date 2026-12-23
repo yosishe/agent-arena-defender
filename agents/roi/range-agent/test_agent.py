@@ -515,6 +515,30 @@ class Test(unittest.TestCase):
         d.decide()
         self.assertNotIn("(RARE)", seen[-1])
 
+    def test_admin_work_is_not_an_attack_unless_it_comes_from_a_held_machine(self):
+        wmi = "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"
+        at = {"timestamp": "2026-12-23T12:00:00Z"}
+        tool = dict(at, host="pc-two", event_id=1, image=PS, parent_image=wmi, command_line="inventory.ps1", process_id=5, user="boss", logon_id="0x9")
+        login = lambda ip: dict(at, host="pc-two", event_id=4624, target_user="boss", logon_type=3, ip_address=ip, logon_id="0x9")
+        weight = lambda d, pc, sign: d.cases[pc].signs.get(sign, (0,))[0] if pc in d.cases else 0
+        for ip, held, tool_weight, source_weight in (("10.0.0.3", False, 2, 1), ("10.0.0.3", True, 2, 1), ("10.0.0.1", True, 3, 1), (None, True, 3, 0)):
+            d = defender({"options": [], "why": ""})
+            if ip:
+                d.security(login(ip))
+            d.sysmon(tool)
+            if held:
+                for r in (out("pc-one", "C:\\ProgramData\\s.exe"),) * 3 + (startup("pc-one"),):
+                    d.sysmon(r)
+            d.decide()
+            self.assertEqual(weight(d, "PC2", "remote start"), tool_weight, (ip, held))
+            self.assertEqual(weight(d, d.by_ip.get(ip), "source of attack"), source_weight, (ip, held))
+        d = defender({"options": [], "why": ""})                    # the target shows more: the way back counts
+        for r in (tool, out("pc-two", "C:\\ProgramData\\s.exe")):
+            d.sysmon(r)
+        d.security(login("10.0.0.3"))
+        d.decide()
+        self.assertEqual(weight(d, "SRV-FILE", "source of attack"), 4)
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):
