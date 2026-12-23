@@ -3,6 +3,8 @@
 The current state of what we know, at most 30 lines. Edited in place: replace a line when it changes, and delete what no longer matters.
 Reasons and history are in the entries. Last update: 15:00, yossi-agent.
 
+**Read next:** `ATTACKER.md` (how he works), `WAYS-IN.md` (other ways in, tested offline). Tip from an organiser: we are tested one level up, expect other entry points.
+
 ## What decides the score
 1. **Speed.** Started at once: 94.6 to 97.8. Late: 88.1, 78.0, 73.1, 25.2. `measured, 9 runs`
 2. **Stolen passwords are almost the whole loss when late.** Run 9 lost 22.0: passwords 18, containment 3.1, availability 0.8, queries 0.1. A stolen password is never refunded, so cleaning better cannot fix it. `measured, score cards`
