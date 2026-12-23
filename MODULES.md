@@ -24,6 +24,7 @@
 | הגרסאות של יוסי | `agents/yossi/` | תיקייה לכל כלי פיתוח | `agents/yossi/README.md` |
 | הגרסאות של רועי | `agents/roi/` | התיקייה של רועי | `agents/roi/README.md` |
 | הביקורות והעיצובים של אלעד | `agents/elad/` | ביקורות הגנה, שכבת אנומליות גנרית ומפרטי בדיקה | `agents/elad/README.md` |
+| המגן הגנרי של אלעד | `agents/elad/range-agent/` | אב־טיפוס עצמאי בקובץ אחד (`claude-haiku-5-5`) לשכבת אנומליות התנהגותית גנרית + חבילת בדיקות אופליין | `agents/elad/range-agent/README.md` |
 
 ## פירוט
 
@@ -118,9 +119,9 @@
 
 ### הביקורות והעיצובים של אלעד: `agents/elad/`
 
-- **בשביל מה:** ביקורות עצמאיות של המגנים מול תקיפות שלא נראו עדיין, תכנון שכבת אנומליות התנהגותית גנרית ל־`claude-haiku-5-5`, ומפרטי בדיקה אופליין.
-- **איך מריצים:** מסמכי ביקורת ותכנון; בדיקות אופליין מתועדות ב־`agents/elad/README.md`.
-- **לפתוח ראשון:** `agents/elad/README.md`, ואחריו `agents/elad/UNSEEN-ATTACKS-AND-ANOMALY-DEFENSE.md`.
+- **בשביל מה:** ביקורות עצמאיות של המגנים מול תקיפות שלא נראו עדיין, תכנון שכבת אנומליות התנהגותית גנרית ל־`claude-haiku-5-5`, ואב־טיפוס עצמאי בקובץ אחד (`agents/elad/range-agent/agent.py`) עם חבילת בדיקות אופליין מול 8 משפחות תקיפה לא נצפות (`agents/elad/range-agent/test_agent.py`).
+- **איך מריצים:** בדיקות אופליין (ללא מפתח API וללא זירה חיה): `python3 agents/elad/range-agent/test_agent.py -v`. פרטים נוספים ב־`agents/elad/range-agent/README.md`.
+- **לפתוח ראשון:** `agents/elad/README.md`, ואחריו `agents/elad/UNSEEN-ATTACKS-AND-ANOMALY-DEFENSE.md` ו־`agents/elad/range-agent/README.md`.
 
 ## איך מוסיפים מודול
 
