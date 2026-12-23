@@ -22,6 +22,7 @@ This table is edited in place. The reasons go in a logbook entry.
 | 15 | 15:12 | very_hard | 25 s late | 9 (`467cd48`) | 77.9 | evicted from 2 machines, 4 of 4 right, credentials cost 18 points | score card |
 | 16 | 15:13 | very_hard | 40 s late | 9 (`467cd48`) | 74.7 | evicted from 5 machines, 5 of 5 right, credentials cost 12 points | score card |
 | 17 | 15:15 | very_hard | at once | 10 | 97.8 | evicted at tick 0, first action at 5.8 s, no credentials stolen | score card |
+| 18 | 15:17 | very_hard | 25 s late | 10 (`d5b7cec`) | 84.1 | evicted from 2 machines, 2 of 2 right, credentials cost 10 points | score card |
 
 **Complete:** Roi's side has no other runs. One reset at about 13:52 failed with a server error, so no attack started. The level is the
 one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50.
