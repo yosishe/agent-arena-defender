@@ -18,7 +18,38 @@
 
 **איך יודעים מה הוא סימן?** רוב הסימנים הם "זה אף פעם לא קרה כאן". לכן הדבר החשוב ביותר הוא להקליט יום רגיל לפני הסבב.
 
+## סוכן שני: הסיפורים
+
+נבנה בלילה שלפני האירוע, כי הסוכן הראשון צריך שיתרגמו לו כל לוג. **`story.py` לא מכיר שום שם של שדה.** הוא קורא ימים רגילים, שם לב למה שלא קרה בהם, וקושר אירועים חריגים שחולקים מחשב, חשבון או כתובת. כל סיפור כזה הוא שאלה קצרה אחת ל־Haiku, ו־Haiku מחזיר פעולות. הקוד מבצע רק פעולה על משהו שהופיע בראיות ושעבר סף.
+
+| קובץ | בשביל מה |
+|---|---|
+| `reader.py` | לומד מה רגיל, ונותן לכל אירוע ציון חריגות עם הסבר במילים |
+| `story.py`, `prompt_story.md` | הסיפורים, השאלה ל־Haiku וביצוע ההוראות |
+| `connectors.py` | **החלק שכותבים מחדש ביום עצמו:** חיבור לזירה ורשימת הפעולות |
+| `live.py` | בזמן אמת: `record`, `prepare`, `play` |
+| `rehearse.py` | משחקים לבדיקה, גם מול תוקף שלומד (`--rounds`) |
+| `rehearsal/`, `rehearsal2/`, `rehearsal3/` | שלוש זירות שכתבו סוכנים אחרים שלא ראו את המגן. מי שרוצה בדיקה הוגנת קורא רק את `BRIEF.md` |
+| `WHAT-THEY-VALUE.md` | מה כנראה חשוב למארגנים |
+
+החזרה המלאה בזמן אמת, בשני טרמינלים:
+
+</div>
+
+```
+cd agents/yossi/claude-code
+ARENA_TOKEN=x python3 rehearsal/server.py --seed 1 --ordinary --tick-seconds 0.25     # an ordinary day, fast. New seed for each day
+ARENA_URL=http://127.0.0.1:8099 ARENA_TOKEN=x python3 live.py record --seconds 0.25
+python3 live.py prepare --via claude-code
+ARENA_TOKEN=x python3 rehearsal/server.py --seed 50 --memory /tmp/attacker.json       # a round, real speed
+ARENA_URL=http://127.0.0.1:8099 ARENA_TOKEN=x python3 live.py play --via claude-code --timeout 60
+```
+
+<div dir="rtl">
+
 ## כמה הוא טוב
+
+המספרים כאן הם של הסוכן הראשון. של סוכן הסיפורים: [EXPERIMENTS.md](EXPERIMENTS.md), סבב ו.
 
 | מבחן | הבסיס | שלנו, בלי מודל |
 |---|---|---|

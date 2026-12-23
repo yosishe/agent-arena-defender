@@ -103,6 +103,15 @@
 | Antigravity | `agents/yossi/antigravity/` | ריק, מוכן לעבודה | `AGENTS.md` |
 | Claude Code | `agents/yossi/claude-code/` | סוכן עובד, עם מבחן קבוע וצינור התאמה לאתגר. נמדד מול Haiku אמיתי דרך Claude Code, המהירות ב־API עוד לא | `README.md` |
 
+בתוך `claude-code/` יש גם סוכן שני, `story.py`, שלא צריך תרגום של הלוגים, ושלוש זירות חזרה שכתבו סוכנים שלא ראו אותו:
+
+| תת־מודול | נתיב | איך מריצים | לפתוח ראשון |
+|---|---|---|---|
+| סוכן הסיפורים | `agents/yossi/claude-code/story.py` | `python3 agents/yossi/claude-code/live.py -h` | `claude-code/README.md` |
+| זירה 1, עם שרת בזמן אמת | `agents/yossi/claude-code/rehearsal/` | `rehearse.py --arena rehearsal` | `BRIEF.md` |
+| זירה 2, שש טבלאות | `agents/yossi/claude-code/rehearsal2/` | `rehearse.py --arena rehearsal2` | `BRIEF.md` |
+| זירה 3, ענן ותחנות יחד | `agents/yossi/claude-code/rehearsal3/` | `rehearse.py --arena rehearsal3` | `BRIEF.md` |
+
 הסוכן ב־`claude-code/` משתמש באותו adapter כמו `shared/connect/`. ביום עצמו פותחים את `claude-code/ADAPT.md`, ולמה הוא בנוי כך כתוב ב־`claude-code/EXPERIMENTS.md`.
 
 - **איך מריצים:** כל גרסה מתעדת את ההרצה שלה ב־README בתיקייה שלה. כדאי לבנות על `shared/` ולא להעתיק אותו.
