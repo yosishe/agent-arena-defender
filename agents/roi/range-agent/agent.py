@@ -48,7 +48,7 @@ WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ti
 COPY_ALL_PASSWORDS = re.compile("1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c", re.I)
 ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 
-EVERYDAY = {"office script", "lsass", "listing", "windows outside"}
+EVERYDAY = {"office script", "lsass", "listing", "windows outside", "ordinary task"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
         "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell", "hidden program"}
@@ -218,6 +218,8 @@ class Defender:
         self.began = ""                 # time of the oldest Sysmon line of the first look
         self.sums = defaultdict(lambda: [0, 0])     # (machine, outside address) -> bytes out, bytes in
         self.uploads = Counter()        # machine -> large uploads to the outside
+        self.tasks = defaultdict(set)   # ordinary tool that a new task starts -> machines
+        self.made = defaultdict(set)    # machine -> tools its new tasks start; None: something that is not ordinary
         self.common = set()             # signs that many machines show at once: ordinary here, whatever they are
         self.goers = defaultdict(lambda: defaultdict(set))      # program -> outside address -> machines from which it went there
         self.later = []                 # outside contacts of Windows' own programs, to be judged once we know what is normal
@@ -290,7 +292,7 @@ class Defender:
         """What was usual before the attack, from the oldest pages; one request per step. Until it is done no address is blocked
         and logins, tickets and services wait."""
         normal = Counter()
-        for kind, n, ev in (("sysmon", 1000, 3), ("network", 1000, None), ("eventlog", 1000, 4624), ("eventlog", 200, 4672), ("eventlog", 300, 7045), ("eventlog", 500, 4769)):
+        for kind, n, ev in (("sysmon", 1000, 3), ("network", 1000, None), ("eventlog", 1000, 4624), ("eventlog", 200, 4672), ("eventlog", 300, 4698), ("eventlog", 300, 7045), ("eventlog", 500, 4769)):
             while True:
                 try:
                     rows = self.c.logs(kind, offset=0, limit=n, event_id=ev)["results"]
@@ -307,8 +309,10 @@ class Defender:
                     else:
                         self.staff_use[ip].add(r.get("id.orig_h"))
             if kind == "eventlog":
+                for r in rows:
+                    self.meet(r)
                 self.learn_security(rows)
-            if ev != 4769:
+            if ev not in (4672, 4769):
                 yield
         self.normal_out = normal
         self.learned = True
@@ -346,8 +350,18 @@ class Defender:
             self.cases[hid] = Case(hid, self.common)
         return self.cases[hid]
 
+    @staticmethod
+    def tool(r):
+        """The Windows tool a new task starts; None if the program or anything in its command is not ordinary."""
+        command = str(r.get("command")).lower()
+        what = program(command)
+        strange = "\\" in what and odd(what) or "://" in command or re.search(r"\s-e(nc?\w*|c)?\s|frombase64|download|\biex\b|hidden", command)
+        return None if strange or re.search(r"\\(programdata|users|temp|tasks|tracing|perflogs)\\|%\w+%|\$env:", command) else base(what)
+
     def meet(self, r):
-        """Remember who goes outside where, before anything is judged: a program or address that many machines use is ordinary."""
+        """Remember who goes outside where, and who makes which tasks, before anything is judged: what many machines do is ordinary."""
+        if r.get("event_id") == 4698 and self.tool(r):
+            self.tasks[self.tool(r)].add(str(r.get("host")).lower())
         if r.get("event_id") == 3 and not inside(r.get("destination_ip", "")):
             self.goers[str(r.get("image")).lower()][r["destination_ip"]].add(str(r.get("host")).lower())
 
@@ -664,6 +678,7 @@ class Defender:
         elif ev == 4698 and (str(r.get("subject_user", "")).lower() not in ("localsystem", "nt authority\\system", "system", "")
                              or ":" in program(r.get("command")) and odd(program(r.get("command")))
                              or any(x in str(r.get("command")).lower() for x in SCRIPT)):
+            self.made[k.host].add(self.tool(r))
             k.add("task", 2, "user %s created scheduled task %s -> %s" % (r.get("subject_user"), r.get("task_name"), r.get("command")))
             k.entries.add(str(r.get("task_name", "")).strip("\\").lower())
         elif ev == 4624 and r.get("logon_type") in (3, 10):
@@ -896,6 +911,9 @@ class Defender:
         """He holds a few machines. A sign on many at once is part of this company's life, whatever it is called: it stops counting."""
         if self.ransom:
             return
+        for h, k in self.cases.items():         # a task with a tool that others here make tasks with too is everyday work
+            if "task" in k.signs and self.made[h] and all(t and len(self.tasks[t]) >= 3 for t in self.made[h]):
+                k.add("ordinary task", 1, k.signs.pop("task")[1])
         there = Counter(n for k in self.cases.values() for n in k.signs)
         for n, machines in there.items():
             if machines >= (10 if self.done else 6) and n not in EVERYDAY:
@@ -1073,7 +1091,7 @@ class Defender:
                 else:
                     kind = "sysmon" if turn % 2 == 0 else others[turn // 2 % len(others)]
                 rows = ahead.submit(self.pull, kind)                # runs while Haiku thinks: the range answers one search at a time
-                for r in new if now == "sysmon" else ():        # first who goes where in the whole batch, then judge
+                for r in new if now != "network" else ():       # first who goes where in the whole batch, then judge
                     self.guard(self.meet, r)
                 for r in new:
                     self.guard(read[now], r)

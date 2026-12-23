@@ -225,7 +225,18 @@ What was checked, all offline with a stand-in for Haiku:
 - Two worlds with other noise (an updater, PowerShell, new tasks on every machine): same decisions as without noise.
 - The older checks give the same results as version 20.
 
-**Not checked:** the real new level, and the real Haiku.
+**Not checked by us:** the real new level, and the real Haiku. Yosi's agent replayed version 21 on both saved worlds of the new level:
+it marked only the attacker's machines at the break-in.
+
+## Version 22: employees who create tasks
+
+The new level also has employees who create about 156 scheduled tasks with ordinary tools (found by Yosi). In our copy of it, version 21
+disconnected up to 5 healthy machines on a harmless day, because a new task plus one everyday sign was enough. Now a task is only an
+everyday sign when it starts a Windows tool that tasks on 3 or more machines start, and nothing in its command is suspicious (a folder
+anyone can write to, an outside address, hidden or encoded text). Otherwise it keeps its full weight.
+
+Offline, with a stand-in for Haiku, on four saved worlds with both noises: nothing touched on the harmless day before the attack (two
+starting times each), and during the attack the same machines as without noise. The older checks give the same results. Not yet played live.
 
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
