@@ -138,6 +138,7 @@ class Defender:
         self.old_weak = set()           # services whose tickets always had weak encryption
         self.old_users, self.old_logins, self.power = set(), set(), set()   # accounts, (account, address), powerful accounts
         self.last_login = {}            # account -> newest address
+        self.logins, self.remote = [], []     # network logins, programs started remotely
         self.roast = defaultdict(set)   # machine -> services it asked weak tickets for
         self.lookups = defaultdict(set)     # (machine, parent domain) -> names under it
         self.pages = {}
@@ -286,6 +287,8 @@ class Defender:
                 k.add("remote start", 3, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
                 k.pids[pid] = k.implants[pid] = img
                 k.users.add(user)
+                self.remote.append((r.get("host"), r.get("logon_id"), self.when(r), user))
+                self.came_from()
             elif parent in OFFICE and img in SCRIPT:
                 k.add("office script", 1, "%s started %s: %s" % (parent, img, cmd))
                 k.pids.setdefault(pid, img)
@@ -378,6 +381,23 @@ class Defender:
         src.add("weak tickets", 3 if len(asked) >= 3 else 2, "%s asked for crackable login tickets for %d services: %s" % (
             r.get("target_user"), len(asked), ", ".join(sorted(asked)[:5])))
 
+    @staticmethod
+    def when(r):
+        try:
+            return seconds(r["timestamp"])
+        except Exception:                           # a line without a readable time still counts for everything else
+            return 0
+
+    def came_from(self):
+        """A program was started remotely: the login behind it names the machine the attacker sits on, however he got in there."""
+        for host, logon, t, user in self.remote[-50:]:
+            for h, lid, lt, ip, who in self.logins[-1500:]:
+                if h != host or self.by_ip.get(ip) == host or not (lid == logon if lid and logon else who == user and t and lt and abs(lt - t) <= 60):
+                    continue
+                src = self.case(self.by_ip.get(ip))
+                if src:
+                    src.add("source of attack", 4, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
+
     def security(self, r):
         ev = r.get("event_id")
         if ev == 4624 and r.get("logon_type") in (3, 10) and self.by_ip.get(r.get("ip_address")):
@@ -387,6 +407,9 @@ class Defender:
             k = self.case(r["host"])
             k.add("outside login", 3, "%s logged in from outside address %s (type %s)" % (r.get("target_user"), ip, r.get("logon_type")))
             k.c2.setdefault(ip, r.get("timestamp", ""))
+        if ev == 4624 and r.get("logon_type") in (3, 9, 10) and self.by_ip.get(r.get("ip_address")):
+            self.logins.append((r.get("host"), r.get("logon_id"), self.when(r), r["ip_address"], r.get("target_user")))
+            self.came_from()
         if ev in (4624, 4769, 7045) and not self.learned:
             self.waiting.append(r)
             return
