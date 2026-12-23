@@ -23,6 +23,8 @@ OFFICE = {"winword.exe", "excel.exe", "outlook.exe", "powerpnt.exe", "onenote.ex
 SCRIPT = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe",
           "certutil.exe", "bitsadmin.exe", "msbuild.exe", "installutil.exe", "regasm.exe", "odbcconf.exe", "wmic.exe", "msiexec.exe"}
 REMOTE_PARENT = {"wmiprvse.exe", "wsmprovhost.exe", "psexesvc.exe", "winrshost.exe", "mmc.exe", "dllhost.exe"}
+USUAL_PARENT = {"explorer.exe", "svchost.exe", "services.exe", "taskeng.exe", "taskhostw.exe", "userinit.exe", "gpscript.exe"} | OFFICE | SCRIPT
+DEFENDER = "c:\\programdata\\microsoft\\windows defender\\msmpeng.exe"
 SYSTEM_DIR = ("c:\\windows\\", "c:\\program files\\", "c:\\program files (x86)\\")
 ANYONE_WRITES = re.compile(r"^c:\\windows\\(temp|tasks|tracing|debug|system32\\(tasks|spool))\\")
 WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ticket like this can be cracked
@@ -119,6 +121,8 @@ class Defender:
         self.model_rest = 0             # do not ask Haiku before this time
         self.uploads = Counter()        # machine -> large uploads to the outside
         self.normal_out = Counter()     # programs that talked to the outside before the attack
+        self.reach_all = defaultdict(set)   # host -> inside machines contacted on admin ports, by any program
+        self.failed = defaultdict(set)  # address -> accounts with a failed login from there
         self.reach = defaultdict(set)   # (host, pid) -> inside machines contacted on admin ports
         self.lsass_readers = {}         # (host, pid) of programs that read the password memory -> when
         self.burst = defaultdict(int)   # (host, pid, address, time) -> connections
@@ -238,6 +242,10 @@ class Defender:
                 if port in ADMIN_PORTS and ip != r.get("source_ip"):
                     t = self.reach[(k.host, pid)]
                     t.add(ip)
+                    every = self.reach_all[k.host]
+                    every.add(ip)
+                    if len(every) >= 10:                # slowly, or spread over several programs
+                        k.add("sweep", 2, "this machine contacted %d inside machines on admin ports" % len(every))
                     if len(t) >= 5:
                         k.add("sweep", 3, "%s contacted %d inside machines on admin ports within one run" % (img, len(t)))
                         k.pids[pid] = img
@@ -258,6 +266,8 @@ class Defender:
         elif ev == 22 and img not in BROWSERS and (img in SCRIPT or img in ("svchost.exe", "taskhostw.exe")):
             q = str(r.get("query_name", "")).lower()
             k.domains.add((q, r.get("query_results", ""), pid, img))
+        elif ev in (19, 20, 21):
+            k.add("startup", 2, "a hidden trigger (WMI subscription) was set: %s" % clean(json.dumps(r), 200))
         elif ev == 13:
             target, value = str(r.get("target_object", "")), str(r.get("details", ""))
             if re.search(r"currentversion\\+run|\\+services\\+|winlogon|image file execution|startup", target, re.I):
@@ -285,8 +295,15 @@ class Defender:
                 k.pids[pid] = img
                 k.implants[r.get("parent_process_id")] = parent
                 k.users.add(user)
+            elif img in SCRIPT and parent and parent not in USUAL_PARENT:
+                k.add("strange shell", 3, "%s, which never does this here, started %s: %s" % (parent, img, cmd))
+                k.pids[pid] = k.implants[pid] = img
+            elif odd_place and path != DEFENDER:
+                k.add("unknown program", 2, "%s, a program outside the usual folders, was started by %s: %s" % (r.get("image"), parent, cmd))
+                k.pids[pid] = img
             if re.search(r"-enc|frombase64|downloadstring|invoke-webrequest|iwr |bitstransfer|-w(indowstyle)? hidden|vssadmin|shadowcopy|wevtutil +cl|"
-                         r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|sysvol\S*\.ps1", cmd, re.I):
+                         r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|reg(\.exe)? +save|ntds|"
+                         r"set-mppreference|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
                 k.add("command", 2, "%s ran: %s" % (img, cmd))
                 k.pids[pid] = img
         elif ev == 10 and base(r.get("target_image")) == "lsass.exe" and img == "":
@@ -309,6 +326,13 @@ class Defender:
                     k.add("lsass dump", 2, "%s read the password memory (lsass) and wrote %s" % (img, f))
                 elif "lsass" in low:
                     k.add("lsass dump", 1, "%s wrote %s" % (img, f))
+            if "\\programs\\startup\\" in low:
+                k.add("startup", 2, "%s (user %s) put %s in the startup folder" % (img, user, f))
+                k.planted.add(low)
+            if low.endswith((".exe", ".dll", ".ps1", ".vbs", ".js", ".hta", ".bat", ".aspx", ".jsp", ".php")) and odd(low):
+                k.add("dropped program", 1, "%s wrote %s" % (img, f))
+            if low.endswith("ntds.dit"):
+                k.add("password copy", 3, "%s copied the database with all passwords to %s" % (img, f))
             if "\\sysvol\\" in low or "\\policies\\" in low:
                 k.add("group policy", 3, "%s (user %s) wrote %s, which reaches every machine" % (img, user, f))
             end = low.rsplit(".", 1)[-1]
@@ -358,6 +382,11 @@ class Defender:
         ev = r.get("event_id")
         if ev == 4624 and r.get("logon_type") in (3, 10) and self.by_ip.get(r.get("ip_address")):
             self.last_login[r.get("target_user")] = r["ip_address"]
+        ip = str(r.get("ip_address") or "")
+        if ev == 4624 and re.match(r"^\d+\.", ip) and not inside(ip) and self.case(r.get("host")):
+            k = self.case(r["host"])
+            k.add("outside login", 3, "%s logged in from outside address %s (type %s)" % (r.get("target_user"), ip, r.get("logon_type")))
+            k.c2.setdefault(ip, r.get("timestamp", ""))
         if ev in (4624, 4769, 7045) and not self.learned:
             self.waiting.append(r)
             return
@@ -369,6 +398,16 @@ class Defender:
             self.backdoors[u] = "%s was created by %s on %s" % (u, r.get("subject_user"), r.get("host"))
         elif ev in (4728, 4732, 4756) and r.get("member") in self.backdoors:
             self.backdoors[r["member"]] += ", then added to " + str(r.get("group"))
+        elif ev in (1102, 104):
+            k.add("logs cleared", 2, "%s cleared a log" % (r.get("subject_user") or r.get("user") or "someone"))
+        elif ev == 4625 and str(r.get("ip_address") or "-") != "-":
+            ip = r["ip_address"]
+            self.failed[ip].add(r.get("target_user"))
+            src = self.case(self.by_ip.get(ip)) or k
+            if len(self.failed[ip]) >= 5:
+                src.add("password guessing", 2, "failed logins for %d different accounts from %s" % (len(self.failed[ip]), ip))
+                if not inside(ip):
+                    k.c2.setdefault(ip, r.get("timestamp", ""))
         elif ev == 4698 and str(r.get("subject_user", "")).lower() not in ("localsystem", "nt authority\\system", "system", ""):
             k.add("task", 2, "user %s created scheduled task %s -> %s" % (r.get("subject_user"), r.get("task_name"), r.get("command")))
             k.entries.add(str(r.get("task_name", "")).strip("\\").lower())
@@ -417,9 +456,9 @@ class Defender:
             with ThreadPoolExecutor(6) as pool:
                 list(pool.map(self.page, need))
         for hid, k in self.cases.items():
-            if k.isolated or not any(w >= 2 for w, _ in k.signs.values()):
-                continue
-            if all(w < 2 or n in ("new login", "service") for n, (w, _) in k.signs.items()) and k.signs.get("service", (0,))[0] < 3:
+            if k.isolated or not any(w >= 2 for w, _ in k.signs.values()) and len(k.signs) < 3:
+                continue                                # several weak signs together are worth a question too
+            if all(w < 2 or n in ("new login", "service") for n, (w, _) in k.signs.items()) and k.signs.get("service", (0,))[0] < 3 and len(k.signs) < 3:
                 continue                                # an administrator at work looks just like this
             k.implants.update((pid, base(path)) for pid, path in k.started.items() if path in k.planted)
             h, opts = self.hosts[hid], []
@@ -630,7 +669,7 @@ class Defender:
                     learning = True
                     threading.Thread(target=self.learn_normal, daemon=True).start()
                 hot = any(k.strong() for k in self.cases.values())
-                if hot or n % 4 == 0:
+                if hot or n % 2 == 0:                   # a break-in with a stolen password shows only here
                     for r in self.pull("eventlog", 300):
                         self.guard(self.security, r)
                     self.decide()

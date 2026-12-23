@@ -28,7 +28,7 @@ Nine attacks cost about $1.50 in total, by the score cards.
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
 plan B and the dead-model pause. Those are only checked offline.
 
-**The seventh version (now) has not met the real range yet.** Checked offline only:
+**The eighth version (now) has not met the real range yet.** Seventh and eighth are checked offline only:
 
 - **Faster first decision.** Big answers from the range seem to queue up, and learning what is normal kept the queue full. Now learning starts
   after the first decision and in smaller pieces, logs are fetched while we ask for the machines, and server pages are opened in parallel.
@@ -37,6 +37,11 @@ plan B and the dead-model pause. Those are only checked offline.
 - **Fewer names in the rules.** `variants.py` replays the recorded attack with ten other tools and names. Every taken machine is still found.
   Before the changes, the attacker's program on the servers would have been left running in four of the ten.
 - **Fewer mistakes on ordinary work.** "New login" plus "service" alone is no longer a case.
+- **Ways in without phishing (eighth).** New signs: a web server, database or SSH service that opens a shell; a program outside the usual folders;
+  a login from outside; password guessing; the startup folder; a WMI trigger; `ntds.dit` or registry passwords copied; cleared logs; a slow
+  search. Three weak signs together are now also shown to Haiku. No false alarm in 25,826 normal lines. The real Haiku acted on 6 of 7 made-up
+  break-ins and on none of 4 ordinary cases, the same in all 4 tries. It waits when a login from outside is the only sign.
+- **Refused actions (eighth).** The plan for a machine that cannot be disconnected crashed once a planted program was known. Fixed.
 - **Encryption** is also read from the range's own list of machines, not only from file names.
 
 **Learned from the 45 s run's score card:** stopping the planted program and removing one startup entry on the domain controller
@@ -91,6 +96,7 @@ scripts into `private/` (ignored by Git), put the kit and `agent.py` in `private
 | `record.py`, `clean.py`, `see.py` | Record an undefended attack (**spends budget**), save clean logs, show what is unusual |
 | `replay.py`, `offline.py` | Replay a recording through the agent, with no range or model calls |
 | `timing.py`, `variants.py` | Offline: seconds to the first decision, and what we miss when the attacker uses other tools and names |
+| `weak.py`, `refuse.py`, `haiku_cases.py` | False alarms on all normal logs; the attack when disconnecting is refused; the real Haiku on made-up cases (**costs a few cents**) |
 | `env.py`, `check.py` | Read `.env` without printing it; check keys, budget and speed |
 
 Only Roi starts or resets attacks: everyone shares one range.

@@ -268,6 +268,50 @@ class Test(unittest.TestCase):
         k.add("outside", 2, "x")
         self.assertEqual(len(d.options()), 1)
 
+    def test_ways_in_without_phishing(self):
+        W = "C:\\Windows\\System32\\"
+        def start(parent, image, cmd="x", host="pc-one"):
+            return {"host": host, "event_id": 1, "image": image, "parent_image": parent, "command_line": cmd, "process_id": 70, "user": "u"}
+        def log(event, **k):
+            return dict(k, host=k.get("host", "pc-one"), event_id=event)
+        cases = {
+            "web server opens a shell": ("strange shell", [start(W + "inetsrv\\w3wp.exe", W + "cmd.exe")]),
+            "database opens a shell": ("strange shell", [start("C:\\Program Files\\SQL\\sqlservr.exe", W + "cmd.exe")]),
+            "shell over SSH": ("strange shell", [start(W + "OpenSSH\\sshd.exe", PS)]),
+            "poisoned update": ("unknown program", [start(W + "services.exe", "C:\\ProgramData\\Vendor\\update.exe")]),
+            "outside login": ("outside login", [log(4624, target_user="bob", logon_type=10, ip_address="203.0.113.9")]),
+            "guessed password": ("password guessing", [log(4625, target_user="user%d" % i, ip_address="203.0.113.9") for i in range(5)]),
+            "startup folder": ("startup", [log(11, image=PS, process_id=7, target_filename="C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\a.lnk")]),
+            "hidden WMI trigger": ("startup", [log(20, name="x")]),
+            "all passwords from the DC": ("password copy", [log(11, image=PS, process_id=7, target_filename="C:\\Temp\\ntds.dit")]),
+            "registry passwords": ("command", [start(W + "cmd.exe", W + "reg.exe", "reg save HKLM\\SAM C:\\sam")]),
+            "logs cleared": ("logs cleared", [log(1102, subject_user="bob")]),
+            "slow search": ("sweep", [log(3, image=PS, process_id=100 + i, destination_ip="10.0.1.%d" % i, destination_port=445) for i in range(10)]),
+        }
+        for name, (sign, rows) in cases.items():
+            d = defender(None)
+            for r in rows:
+                (d.security if r["event_id"] > 100 else d.sysmon)(r)
+            self.assertIn(sign, getattr(d.cases.get("PC1"), "signs", ()), name)
+            self.assertTrue(d.options(), name + ": Haiku is not asked")
+
+    def test_ordinary_lines_like_those_are_no_case(self):
+        W, d = "C:\\Windows\\System32\\", defender(None)
+        for parent, image in ((W + "services.exe", W + "msiexec.exe"), ("C:\\Windows\\explorer.exe", W + "mshta.exe"),
+                              (W + "services.exe", "C:\\ProgramData\\Microsoft\\Windows Defender\\MsMpEng.exe")):
+            d.sysmon({"host": "pc-one", "event_id": 1, "image": image, "parent_image": parent, "command_line": "x", "process_id": 1, "user": "u"})
+        for i in range(9):
+            d.security({"host": "pc-one", "event_id": 4625, "target_user": "user%d" % i, "ip_address": "-"})
+        d.security({"host": "pc-one", "event_id": 4624, "target_user": "bob", "logon_type": 2, "ip_address": "-"})
+        self.assertEqual(d.options(), [])
+
+    def test_several_weak_signs_are_worth_a_question(self):
+        d = defender(None)
+        for i, name in enumerate(("office script", "lsass", "dropped program")):
+            self.assertEqual(d.options(), [])
+            d.case("pc-one").add(name, 1, "x")
+        self.assertEqual(len(d.options()), 1)
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):
