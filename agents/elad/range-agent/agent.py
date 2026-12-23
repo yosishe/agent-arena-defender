@@ -468,6 +468,7 @@ class PeerBaseline:
                 )
                 persist.append({
                     "kind": kind,
+                    "type": str(item.get("type") or "").lower(),
                     "artifact_id": item.get("artifact_id"),
                     "name": item.get("name") or "",
                     "name_key": name,
@@ -649,6 +650,8 @@ class Defender:
         # Host pages, action ledger & post-clean verification
         self.pages = {}               # host_id -> (wall_ts, page_dict)
         self.peers_warmed = False
+        self.first_entries = {}       # (host_id, artifact_id) -> command at the first page read
+        self.tampered = set()         # (host_id, artifact_id) whose command changed after that
         self.done = {}                # (action, *args) -> wall_ts
         self.rejected = set()         # (action, *args) permanently rejected by range
         self.failures = Counter()
@@ -689,6 +692,20 @@ class Defender:
     def is_keystone(self, hid):
         h = self.hosts.get(hid) or {}
         return self.is_dc(h) or self.is_file_server(h) or self.role_of(hid) != "workstation"
+
+    def is_disposable_server(self, hid):
+        """Web, SQL, print or management server, judged by name because every server may carry the role 'fileserver'.
+        Team notes say disconnecting these costs no availability (not confirmed by us)."""
+        h = self.hosts.get(hid) or {}
+        if self.role_of(hid) != "server" or self.is_named_file_server(h):
+            return False
+        text = ("%s %s %s" % (h.get("id"), h.get("hostname"), h.get("role"))).lower()
+        return bool(re.search(r"web|sql|print|mgmt|management", text))
+
+    @staticmethod
+    def is_named_file_server(h):
+        text = ("%s %s" % (h.get("id"), h.get("hostname"))).lower()
+        return bool(re.search(r"file|(^|[^a-z])fs($|[^a-z])", text))
 
     def inventory(self):
         rows = self.c.hosts()
@@ -968,10 +985,34 @@ class Defender:
             try:
                 pg = self.c.host(hid)
                 self.pages[hid] = (time.time(), pg)
+                self.note_entry_changes(hid, pg)
             except Exception as e:
                 log("host page failed:", hid, repr(e)[:100])
                 return None
         return pg
+
+    def note_entry_changes(self, hid, pg):
+        """A startup entry that keeps its id but changes its command was tampered with."""
+        for item in (self.baseline.parse_page(pg) or {}).get("persist", []):
+            aid = item["artifact_id"]
+            if aid and self.first_entries.setdefault((hid, aid), item["raw_cmd"]) != item["raw_cmd"]:
+                self.tampered.add((hid, aid))
+
+    def flag_page_entries(self, hid, k, parsed):
+        """Entries that are suspect without any peer comparison: changed ones, and web folder scripts after a web shell."""
+        for item in parsed["persist"]:
+            aid = item["artifact_id"]
+            if not aid:
+                continue
+            if (hid, aid) in self.tampered:
+                reason = "command changed during the run"
+                k.add("changed_persist", 2, "persist", "%s entry %s now runs %s" % (item["kind"], item["name"], item["raw_cmd"]))
+            elif item["type"] == "iis_handler" and "web_shell" in k.signs:
+                # such a script shows in no log, and one clean peer (maybe the web server itself) cannot vouch for it
+                reason = "script in the web server folder, after a web shell"
+            else:
+                continue
+            k.page_artifacts[aid] = (item["kind"], item["name"], item["raw_cmd"], reason)
 
     def warmup_peer_pages(self):
         """Fetch 2 clean workstations + 1 clean server after Round 1 (0.6 one-time cost)."""
@@ -1068,6 +1109,7 @@ class Defender:
                             feature=feat,
                         )
                         k.page_artifacts[aid] = (item["kind"], item["name"], item["raw_cmd"], "peer-absent persistence")
+        self.flag_page_entries(hid, k, parsed)
         return parsed
 
     # ---------- batch ingestion (two-pass so fleet_common works within the same batch) ----------
@@ -2085,6 +2127,7 @@ class Defender:
         parsed = self.baseline.parse_page(pg) if pg else None
         if not parsed:
             return []
+        self.flag_page_entries(hid, k, parsed)
         role = self.role_of(hid)
         peers = self.baseline.peer_pages.get(role, {})
         peer_tuples = {item["tuple"] for p in peers.values() for item in p["persist"]}
@@ -2288,6 +2331,17 @@ class Defender:
                             "disable escalated account %s" % u,
                         ))
 
+            if (
+                not can_isolate
+                and self.is_disposable_server(hid)
+                and (k.strong(self.baseline) or "web_shell" in k.active_signs(self.baseline))
+            ):
+                opts.insert(0, (
+                    "isolate",
+                    (hid,),
+                    "isolate server %s (not the file server or domain controller; cuts all attacker access)" % hid,
+                ))
+
             opts = [o for o in opts if (o[0],) + tuple(o[1]) not in self.done and (o[0],) + tuple(o[1]) not in self.rejected]
             if opts:
                 out.append((k, opts))
@@ -2394,7 +2448,8 @@ class Defender:
         if ans is None:
             # Outage fallback: act ONLY on high-confidence multi-bucket cases
             if k.strong(self.baseline):
-                return k, opts, list(range(len(opts))), "outage-fallback", time.time() - t0
+                safe = [i for i, o in enumerate(opts) if not (o[0] == "isolate" and self.role_of(o[1][0]) != "workstation")]
+                return k, opts, safe, "outage-fallback", time.time() - t0
             return k, opts, [], "outage-skip", time.time() - t0
         raw_picks = ans.get("options") or []
         picks = sorted({i - 1 for i in raw_picks if isinstance(i, int) and not isinstance(i, bool) and 1 <= i <= len(opts)})
@@ -2545,8 +2600,8 @@ class Defender:
         # Hard safety invariants in code
         if name == "isolate":
             h = self.hosts.get(args[0]) or {}
-            if self.is_dc(h):
-                log("BLOCKED unsafe isolate on DC:", args[0])
+            if self.is_dc(h) or self.is_named_file_server(h):
+                log("BLOCKED unsafe isolate on DC or file server:", args[0])
                 self.rejected.add(key)
                 return False
         if name in ("block_ioc", "sinkhole") and inside(args[0]):

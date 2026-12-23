@@ -627,6 +627,75 @@ class TestFalseIsolationFixes(unittest.TestCase):
         self.assertFalse(d.case_is_open("PC1", k))
 
 
+class TestServerAndWebScriptGaps(unittest.TestCase):
+    SCRIPT_ENTRY = {"artifact_id": "a9", "type": "iis_handler", "name": "x.aspx", "path": "C:\\inetpub\\wwwroot\\x.aspx"}
+
+    def web_case(self, host="SRV-WEB", warm=False, answer=None, entry=SCRIPT_ENTRY):
+        page = dict(CLEAN_SRV_PAGE, autoruns=CLEAN_SRV_PAGE["autoruns"] + [entry])
+        d, r = make_defender(answer=answer, pages={host: page})
+        if warm:
+            d.warmup_peer_pages()
+        d.feed("sysmon", [{
+            "host": host, "event_id": 1, "image": PS, "parent_image": "C:\\Windows\\System32\\inetsrv\\w3wp.exe",
+            "command_line": "powershell -nop -w hidden -enc AAAA", "process_id": 900, "user": "svc",
+            "timestamp": "2026-01-01T10:00:00Z",
+        }])
+        return d, r
+
+    def offered(self, d):
+        return [(a,) + tuple(args) for _k, opts in d.options() for a, args, _ in opts]
+
+    def test_web_script_is_offered_even_when_web_server_was_the_only_peer(self):
+        for warm in (False, True):
+            d, _ = self.web_case(warm=warm)
+            self.assertIn(("remove_persistence", "SRV-WEB", "a9"), self.offered(d))
+
+    def test_new_script_after_cleanup_is_offered_again(self):
+        d, r = self.web_case()
+        self.offered(d)
+        d.done[("remove_persistence", "SRV-WEB", "a9")] = 0
+        r._pages["SRV-WEB"] = dict(CLEAN_SRV_PAGE, autoruns=[dict(self.SCRIPT_ENTRY, artifact_id="b7", name="y.aspx")])
+        d.pages.clear()
+        self.assertIn(("remove_persistence", "SRV-WEB", "b7"), self.offered(d))
+
+    def test_web_server_can_be_disconnected_but_file_server_and_dc_cannot(self):
+        d, _ = self.web_case()
+        self.assertIn(("isolate", "SRV-WEB"), self.offered(d))
+        for host in ("SRV-FILE", "DC01", "LNX01"):
+            d, r = self.web_case(host=host)
+            self.assertNotIn(("isolate", host), self.offered(d))
+        for host in ("SRV-FILE", "DC01"):
+            self.assertFalse(d.act("isolate", (host,)))
+
+    def test_names_decide_when_every_server_has_the_file_server_role(self):
+        hosts = [{"id": n, "hostname": n, "ip": "10.0.1.%d" % i, "role": "fileserver"}
+                 for i, n in enumerate(("WEB01", "SQL01", "PRINT01", "MGMT01", "FILE01", "SRV-FS"))]
+        d, _ = make_defender(hosts=hosts)
+        self.assertEqual([h["id"] for h in hosts if d.is_disposable_server(h["id"])], ["WEB01", "SQL01", "PRINT01", "MGMT01"])
+
+    def test_model_outage_does_not_disconnect_a_server(self):
+        d, r = self.web_case()
+        d.decide()
+        self.assertNotIn(("isolate", "SRV-WEB"), r.calls)
+
+    def test_model_can_disconnect_the_web_server(self):
+        d, r = self.web_case(answer={"options": [1]})
+        d.decide()
+        self.assertIn(("isolate", "SRV-WEB"), r.calls)
+
+    def test_changed_startup_command_is_flagged_and_unchanged_is_not(self):
+        d, r = make_defender()
+        d.page("PC3")
+        k = d.case("PC3")
+        d.inspect_host_page("PC3", k, force=True)
+        self.assertNotIn("changed_persist", k.signs)
+        entry = dict(CLEAN_WS_PAGE["autoruns"][0], command="C:\\Users\\Public\\evil.exe")
+        r._pages["PC3"] = dict(CLEAN_WS_PAGE, autoruns=[entry])
+        d.inspect_host_page("PC3", k, force=True)
+        self.assertIn("changed_persist", k.signs)
+        self.assertIn("base-a1", k.page_artifacts)
+
+
 class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
     def test_5000_rows_per_hour_pull_never_freezes_and_catches_tail_and_late_rows(self):
         # Start with 100 initial rows at 10:00:00..10:01:39

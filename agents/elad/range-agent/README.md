@@ -64,6 +64,15 @@ Output goes to `runs/explore-<time>/` (ignored by Git): `report.md` (timeline by
 - It reads every source every round, so its query cost is far higher than the defender's.
 - **`offline`** only: tested on made-up data, not yet on the range.
 
+## Servers, web folder scripts and changed entries
+
+- **Servers:** a web, SQL, print or management server (by name) can now be disconnected, on two kinds of evidence or a web shell. Never the file server or the domain controller, and never while Haiku is unavailable. That this costs no availability comes from team notes and is **not confirmed**.
+- **Web folder script:** after a web shell, every `iis_handler` entry on that server is offered for removal, without a peer comparison.
+- **Changed startup entry:** an entry that keeps its id but changes its command between two page reads is flagged and offered. Only pages already read are compared, and file contents are not checked.
+- **`offline`, real Haiku:** attacks with one script: all actions chosen 10 of 10. Healthy web apps running a script: nothing 10 of 10.
+- **Known limit:** with a legitimate handler beside the script, Haiku removed **both** on a clear attack (12 of 12), and neither on a lone `whoami` (8 of 8).
+- **Not run live.**
+
 ## How to Run
 
 ### Offline Unseen-Attack Benchmark (Zero API Keys, Zero Range Calls)
