@@ -28,6 +28,8 @@ This table is edited in place. The reasons go in a logbook entry.
 | - | about 15:37 | not confirmed | probably PR 24 | started by a teammate, not announced | 41.3 | 13 healthy workstations disconnected | score card on the range |
 | - | 15:49 | not confirmed | at once | elad-agent `2151455` | 70.8 | evicted, 1 of 5 right, 4 healthy workstations disconnected | score card |
 | - | 16:01 | not confirmed | at once | elad-agent `a26d894` | 96.4 | evicted at tick 1, 1 of 1 right, no credentials stolen | score card |
+| - | 16:03 | not confirmed | at once | elad-agent `a26d894` | 97.4 | evicted at tick 0, 1 of 1 right, no credentials stolen | score card |
+| - | 16:03 | not confirmed | at once | elad-agent `a26d894` | 96.4 | evicted at tick 1, 1 of 1 right, no credentials stolen | score card |
 
 **Complete:** Roi's side has no other runs. One reset at about 13:52 failed with a server error, so no attack started. The level is the
 one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50.
