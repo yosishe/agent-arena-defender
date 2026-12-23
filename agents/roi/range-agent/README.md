@@ -291,11 +291,15 @@ in his path, except in the undefended world where the encryption spreads. Not ye
 "Strange shell" and "break-in chain" lead to action also when Haiku answers none for that case (Yosi's agent does the same; it found these
 signs only on his first machine in 24 recorded attacks and never before one). Haiku still decides everything else.
 
-Offline: 68 unit tests; the checks listed for 27 give the same results as 28, except the distorted attacks and the real Haiku, which were not
-repeated. With a Haiku that says no to everything, the agent disconnects a machine in his path in all eight saved worlds. `calm.py`: at 112
+Offline: 68 unit tests; the checks listed for 27 give the same results as 28; distorted attacks 149 of 150 four times;
+with the real Haiku 19 of 20 and 29 of 30, and a wrong move on three of its harmless cases (I06, I10, I11). With a Haiku that says no to everything, the agent disconnects a machine in his path in all eight saved worlds. `calm.py`: at 112
 moments on harmless days in these worlds it asks 40 questions, and in none of them do Haiku's instructions call for action.
 Tried and dropped: asking only when the instructions could lead to a yes. Against an attacker hidden in `svchost.exe` it beat 121 of 150
-made-up attacks instead of 143. Not yet played live.
+made-up attacks instead of 143.
+
+**Live, eight runs of this unchanged file:** 99.7, 99.5, 97.5, 99.6, 99.5, 97.2, 99.7, 99.5. Average 99.0, lowest 97.2, no wrong action,
+first action after 5.2 to 8.6 s. Six came in through the web server, two through a workstation. Submitted for the final on
+23 December 2026 at 18:19:54 with Roi's and Yossi's yes. Not yet played live by us: a head start for the attacker, and the final level.
 
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
