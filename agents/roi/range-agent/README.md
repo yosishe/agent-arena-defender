@@ -247,6 +247,17 @@ starting times each), and during the attack the same machines as without noise. 
 Offline: the older checks give the same results. On a recording of the new level without defence it disconnects WKS09 at the first look, then
 the next two machines he takes, and others only once the encryption has begun.
 
+Live on the new level (one run, 17:35): **96.0**, evicted with one action, nothing wrong, first move at 14 s.
+
+## Version 24: the break-in chain
+
+Version 23 saw the right machine at 7.8 s but waited for the machine pages, because the attacker's outside contact now runs under
+`svchost.exe`, like ordinary traffic. New rare sign: within one minute on one machine an Office program starts a script tool, a startup entry
+for a program in an unusual folder is written, and something that is no browser goes outside. Each is ordinary, together they are a break-in.
+
+Offline: found at the first look in all five saved worlds where he came in through Office; no healthy machine touched on the day before the
+attack in seven worlds (two starting times each). The older checks give the same results. Not yet played live.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

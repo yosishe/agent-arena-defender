@@ -51,7 +51,7 @@ ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 EVERYDAY = {"office script", "lsass", "listing", "windows outside", "ordinary task"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
-        "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell", "hidden program"}
+        "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell", "hidden program", "break-in chain"}
 
 SYSTEM = """You are the only defender of a simulated company network. An attacker may be inside right now and moves every few seconds.
 Code has read the logs and grouped suspicious behaviour into one case per machine. Under each case are numbered options.
@@ -224,6 +224,7 @@ class Defender:
         self.uploads = Counter()        # machine -> large uploads to the outside
         self.notes = set()              # machines with a file that is called like a ransom note
         self.tasks = defaultdict(set)   # ordinary tool that a new task starts -> machines
+        self.links = defaultdict(dict)  # machine -> last time of: script started by Office, new startup entry, contact with the outside
         self.made = defaultdict(set)    # machine -> tools its new tasks start; None: something that is not ordinary
         self.common = set()             # signs that many machines show at once: ordinary here, whatever they are
         self.goers = defaultdict(lambda: defaultdict(set))      # program -> outside address -> machines from which it went there
@@ -355,6 +356,14 @@ class Defender:
             self.cases[hid] = Case(hid, self.common)
         return self.cases[hid]
 
+    def link(self, k, what, r):
+        """Office starts a script, a program is planted and something goes outside: each is ordinary, all on one machine in one minute is a break-in."""
+        mine = self.links[k.host]
+        mine[what] = self.when(r)
+        if len(mine) == 3 and max(mine.values()) - min(mine.values()) <= 60:
+            k.add("break-in chain", 3, "within one minute an Office program started a script tool, a startup entry for a program in an unusual folder "
+                                       "was written, and this machine contacted the outside")
+
     @staticmethod
     def tool(r):
         """The Windows tool a new task starts; None if the program or anything in its command is not ordinary."""
@@ -410,6 +419,8 @@ class Defender:
             browser = img in BROWSERS and not odd(r.get("image"))
             if browser:
                 self.staff_use[ip].add(r.get("source_ip"))
+            else:
+                self.link(k, "outside", r)
             path = str(r.get("image")).lower()
             self.meet(r)
             wide = len(set().union(*self.goers[path].values())) >= 5
@@ -446,6 +457,8 @@ class Defender:
                 k.entries.add(name.strip("\\").lower())
                 k.planted.add(program(value))
                 k.users.add(user)
+                if odd(program(value)):
+                    self.link(k, "entry", r)
         elif ev == 1:
             parent, cmd = base(r.get("parent_image")), str(r.get("command_line", ""))
             path = str(r.get("image", "")).lower()
@@ -467,6 +480,7 @@ class Defender:
                 self.came_from(self.remote[-1:], self.logins[-3000:])
             elif parent in OFFICE and img in SCRIPT:
                 k.add("office script", 1, "%s started %s: %s" % (parent, img, cmd))
+                self.link(k, "script", r)
                 k.pids.setdefault(pid, img)
                 k.users.add(user)
             elif parent_odd and img in SCRIPT:

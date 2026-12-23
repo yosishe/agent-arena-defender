@@ -741,6 +741,18 @@ class Test(unittest.TestCase):
         for his in ("C:\\ProgramData\\u.exe", "powershell.exe -File C:\\ProgramData\\u.ps1", "powershell.exe -enc aQBlAHgA", "powershell.exe iwr https://x.example/a"):
             self.assertEqual(signs(his), {"task"}, his)
 
+    def test_script_entry_and_outside_contact_in_one_minute_are_a_break_in(self):
+        def signs(second, value):
+            d = defender(None)
+            d.learned = False
+            d.sysmon(dict(host="pc-one", event_id=1, image=PS, parent_image="C:\\Program Files\\Microsoft Office\\WINWORD.EXE", process_id=5, command_line="powershell Get-Date", timestamp="2026-11-12T01:00:00Z"))
+            d.sysmon(dict(host="pc-one", event_id=13, image="C:\\Windows\\System32\\reg.exe", target_object="HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Upd", details=value, process_id=6, timestamp="2026-11-12T01:00:02Z"))
+            d.sysmon(dict(out("pc-one", "C:\\Windows\\System32\\svchost.exe"), timestamp=second))
+            return set(d.cases["PC1"].signs)
+        self.assertIn("break-in chain", signs("2026-11-12T01:00:03Z", "C:\\ProgramData\\U\\u.exe"))
+        self.assertNotIn("break-in chain", signs("2026-11-12T01:30:00Z", "C:\\ProgramData\\U\\u.exe"))
+        self.assertNotIn("break-in chain", signs("2026-11-12T01:00:03Z", "C:\\Program Files\\U\\u.exe"))
+
     def test_a_sign_on_many_machines_stops_counting(self):
         d = defender({"options": list(range(1, 60)), "why": ""})
         d.by_name = {"m%d" % i: "M%d" % i for i in range(9)}
