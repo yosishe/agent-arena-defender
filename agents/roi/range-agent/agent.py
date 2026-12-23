@@ -25,7 +25,10 @@ SCRIPT = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe",
 REMOTE_PARENT = {"wmiprvse.exe", "wsmprovhost.exe", "psexesvc.exe", "winrshost.exe", "mmc.exe", "dllhost.exe"}
 USUAL_PARENT = {"explorer.exe", "svchost.exe", "services.exe", "taskeng.exe", "taskhostw.exe", "userinit.exe", "gpscript.exe"} | OFFICE | SCRIPT
 COMMON = set("tmp doc docx xls xlsx ppt pptx dmp pdf txt log xml json dat lnk jpg jpeg png gif bmp heic svg csv zip rar 7z gz tar bak old mp3 mp4 mov avi wav msg eml pst ost "
-             "htm html css js ts py ps1 bat cmd vbs exe dll msi ini cfg conf db sqlite md rtf odt ods vsd vsdx one url ico partial crdownload".split())
+             "htm html css js ts py ps1 bat cmd vbs exe dll msi ini cfg conf db sqlite md rtf odt ods vsd vsdx one url ico partial crdownload "
+             "xlsm xlsb xltx xltm xlam docm dotx dotm pptm potx ppsx pub mdb accdb mpp dwg dxf dwf rvt skp stl step psd ai eps indd tif tiff webp raw cr2 nef "
+             "ics vcf p7m xps epub m4a aac flac ogg wmv mkv m4v webm srt java class c h cpp cs go rb php ipynb yaml yml toml sql mdf ldf bson parquet "
+             "sav mat r rdata tex bib iso img vhd vhdx pcap kml shp gpx key numbers pages rdp cer crt pfx p12 pem asc sig".split())
 DEFENDER = "c:\\programdata\\microsoft\\windows defender\\msmpeng.exe"
 SYSTEM_DIR = ("c:\\windows\\", "c:\\program files\\", "c:\\program files (x86)\\")
 ANYONE_WRITES = re.compile(r"^c:\\windows\\(temp|tasks|tracing|debug|system32\\(tasks|spool))\\")
@@ -379,7 +382,7 @@ class Defender:
             end = low.rsplit(".", 1)[-1]
             mine = self.files[(k.host, pid, end)]
             mine.add(low)
-            note = re.search(r"((decrypt|recover|restore|ransom|unlock).{0,20}(readme|me|files|note|instruction)|read.{0,9}(decrypt|recover|restore|unlock))[^\\]*\.(txt|html|hta)$", low)
+            note = re.search(r"((decrypt|recover|restore|ransom|unlock)[^\\]{0,20}(readme|me|files|note|instruction)|read.{0,9}(decrypt|recover|restore|unlock))[^\\]*\.(txt|html|hta)$", low)
             rewritten = end not in COMMON and len(mine) >= 4 and re.search(r"\.\w{2,5}\.\w{2,12}$|\\(documents|desktop|pictures|shares?)\\.*\.\w{2,12}$", low)
             if note or rewritten:
                 self.ransom.add(k.host)
