@@ -127,6 +127,35 @@ External references cross-checked (`hypothesis` for unseen siblings): MITRE ATT&
 
 ---
 
+### 3.3 Clarifying "Zero-Log" Artifacts vs. Log-Tampering: Two Complementary Anomaly Detectors
+
+A common misconception from the `extreme` runs is that "zero-log" meant the attacker altered or disabled log saving. Separating the two mechanisms yields **two distinct, complementary anomaly detectors**:
+
+1. **What "zero-log" actually meant on live runs (`measured`) vs. log-tampering (`offline` / `hypothesis`):**
+   - **Live `extreme` runs (`measured`):** The attacker did **not** disable or modify log saving. `sysmon`, `eventlog`, `weblogs`, and `network` all stayed active and logged normally (`w3wp -> powershell`, `4624`, `lsass`, etc.). What had **zero log lines** was the persistence artifact itself — a web-folder script (`.asp`/`.asmx` in nested web folders) that appeared in **no log stream** (the upload looked like an ordinary `POST` in `weblogs` with no `Sysmon 11/13` write event) and was visible **only on the live machine state page** (`host()` -> `persistence` type `iis_handler`). Similarly, offline suites `A04`–`A06` and `silent12` (`offline`) test unlogged/pre-existing footholds on `host()`, while `A10`–`A11` (`offline`) test Sysmon-absent, Windows Security `4688`-only execution.
+   - **Actual log-tampering / log-stopping (`offline` & `hypothesis`):** Stopping Sysmon (`sc stop Sysmon64`), disabling auditing (`auditpol`), or clearing logs (`wevtutil cl Security`, Event `1102`/`104`) was **not observed in any live `very_hard`/`extreme` run (`measured`)**. Today it exists in offline tests (`attacks20_ai.py` `B14`, `attacks100.py` #93/#94) and as a real-world ATT&CK **T1070.001 / T1562.002** `hypothesis` for the harder unseen final evaluation level.
+
+2. **Detector A — State-vs-Log Discrepancy (`measured` / `offline`):**
+   - **Mechanism:** Diff live `host()` page state (`persistence`, running `processes`, active `connections`) against both the **fleet cohort baseline (`usual`)** and **what recent logs explain**:
+     - Flag any `iis_handler`, Run key, task, or service present on a small minority of hosts (e.g. `< max(6, len(pages) // 4)`), even when zero `Sysmon 11/13` or `4698/7045` log lines recorded its creation (`measured` on `extreme` web-server runs; `offline` `A04`–`A06`).
+     - Flag running `processes` with a large PID jump (`>= 5000` above boot/peer baseline) or active `connections` on `host()` that have no matching `Sysmon 1`/`3` log lines (`offline` `silent12` / `hypothesis`).
+   - **FP boundaries & latency discipline:**
+     - **Always match full `(kind, name, cmd)` tuples**, never entry names alone — name-only comparison triggered Run 5's wrong action on `extreme` when a malicious Run key reused a legitimate entry's name (`measured`).
+     - **Respect fleet-crowd brakes (aligned with v21 `e0783f2`):** newly observed fleet-wide scheduled tasks (e.g. `robocopy`/`cleanmgr`/`powershell -File` across 19–25 hosts) must be absorbed into cohort `usual` by command/count so `sweep()` never floods healthy workstations (`measured`/`offline`).
+     - **Role-aware server defaults:** account for normal IIS defaults on web servers by requiring an unusual web-folder script path or concurrent host clue (`offline`).
+     - **Zero extra Round-1 latency:** piggyback on the existing periodic `sweep()` `host()` calls rather than polling all 31 hosts upfront (`offline`).
+
+3. **Detector B — Cross-Stream Silence Contradiction + `4688` Fallback (`offline` / `hypothesis`):**
+   - **Mechanism:** Catch real log-tampering or telemetry impairment without falling for idle machines:
+     - **Direct tamper invariants (`offline` / `hypothesis`, near-zero FP):** flag `sc stop/delete/config` targeting `Sysmon`/`EventLog`/`WinDefend`, `wevtutil cl`, `Clear-EventLog`, `auditpol /set ... /success:disable`, `Set-MpPreference -Disable*`, and audit markers Security `1102`, System `104`, Sysmon `4` *(note: exact live range field schemas for `104`/`1102` remain `hypothesis` until observed in a live recording)*.
+     - **Cross-stream silence contradiction (`hypothesis`):** flag when a host goes **dark in `sysmon`** (0 new `Sysmon 1/3/11` lines over a rolling window) **while independent streams prove the host is actively executing or communicating** — e.g., new `network` flows (Zeek `conn`/`http`/`dns`), `eventlog` rows (`4688`/`4624`/`5140`), inbound `4624` logins on peer hosts sourced from that host, or newly spawned `processes`/`connections` on its live `host()` page.
+     - **`4688` process-creation fallback (`offline` `A10`–`A11` / `hypothesis` `B14`):** ingest Security Event `4688` (`new_process_name`, `new_process_id`, `subject_user`) into the same process/PID tracking pipeline so detection and eviction stay alive even when Sysmon is absent or stopped.
+   - **FP boundaries:**
+     - **Never alert on raw "host emitted 0 logs":** idle workstations, quiet multi-minute attack pauses (`A12`, `offline`), and stream pagination bursts legitimately produce zero rows for minutes; raw silence without cross-stream contradiction causes severe FP bursts.
+     - Require `>= 2` contradictory cross-stream events (or `1` contradiction + explicit tamper command) before elevating to a strong sign (`hypothesis`).
+
+---
+
 ## 4. Concrete Offline Anti-Overfitting Validation Tests
 
 Before approving any code change to `agents/elad/range-agent/` or shipping a final candidate on `roi/range-agent`, verify all five offline anti-overfitting test pillars (`offline` — zero range budget):
