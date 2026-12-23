@@ -22,8 +22,12 @@
 
 Seven attacks cost about $1.20 in total, by the score cards.
 
-**Not tested live:** `extreme` and `stinger`; cleaning the file server or the domain controller; the current rescue step
-(Haiku decides, machines isolated in parallel). Those are only checked offline.
+**Not tested live:** `extreme` and `stinger`; cleaning the file server; the current rescue step (Haiku decides, machines
+isolated in parallel). Those are only checked offline.
+
+**Learned from the 45 s run's score card:** stopping the planted program and removing one startup entry on the domain controller
+counted as effective; a second entry with the same name counted as wrong. Blocking three remote-control addresses that staff
+also use counted as effective too, so rule 4 above is probably too strict about addresses. Not changed or tested yet.
 
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
