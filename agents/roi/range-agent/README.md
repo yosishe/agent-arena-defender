@@ -135,6 +135,17 @@ field names in those lines are partly guesses.
 - **False alarms:** `net localgroup`, `nltest` and `whoami` typed by a person are a weak sign, and a machine with only everyday signs is no longer a question.
 - **After a success:** the agent asks whether the run is over before it acts again, and then disconnects a workstation only for a strong sign.
 
+## Version 15: after 30 harder attacks
+
+`attacks30_hard.py` holds 30 harder made-up attacks and 12 noisy innocent days, written by a second model that was asked to beat us. Offline, with a stand-in for
+Haiku: version 13 beat 11, version 14 beat 16, version 15 beats 22. Left open: attackers who only use a real administrator's login from the usual machine.
+
+- **He returns on the file server or the domain controller:** a suspicious program that started after our cleanup is stopped too, not only the first one.
+- **Logins from the internet** never happen on a normal day here, so one is enough (RARE).
+- **Old administrator work** is no longer read as an attack because another machine was taken later: only remote starts of the last 20 seconds are.
+- **Installed programs** that save many files of their own kind no longer count as ransomware, and browsers on a popular site are no remote control.
+- **The page check** compares name and program, so a known name with another program behind it is found as well.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

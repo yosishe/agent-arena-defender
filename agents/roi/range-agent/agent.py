@@ -50,7 +50,7 @@ ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 EVERYDAY = {"office script", "lsass", "listing"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
-        "encryption", "false name", "weak tickets", "planted entry"}
+        "encryption", "false name", "weak tickets", "planted entry", "outside login"}
 
 SYSTEM = """You are the only defender of a simulated company network. An attacker may be inside right now and moves every few seconds.
 Code has read the logs and grouped suspicious behaviour into one case per machine. Under each case are numbered options.
@@ -179,6 +179,8 @@ class Case:
         self.entries = set()            # names of startup entries, tasks, services
         self.users = set()
         self.isolated = False
+        self.seen = {}                  # pid -> when we first saw it start
+        self.remote_at = 0              # when we last saw a program started remotely
 
     def add(self, name, weight, text):
         old = self.signs.get(name)
@@ -368,7 +370,7 @@ class Defender:
                     k.add("script goes outside", 1, "%s is a script tool, which has no ordinary reason to contact the internet" % img)
                 elif odd(r.get("image")) and str(r.get("image")).lower() != DEFENDER:
                     k.add("unknown program", 2, "%s is a program outside the usual folders" % r.get("image"))
-            elif n >= 5:
+            elif n >= 5 and not (browser and len(self.staff_use[ip]) >= 3):
                 k.add("beacon", 2, "%s opened %d connections to the same outside address %s from one process" % (img, n, ip))
                 k.c2[ip] = r["timestamp"]
         elif ev == 22 and img not in BROWSERS and (img in SCRIPT or img in ("svchost.exe", "taskhostw.exe")):
@@ -389,6 +391,7 @@ class Defender:
         elif ev == 1:
             parent, cmd = base(r.get("parent_image")), str(r.get("command_line", ""))
             path = str(r.get("image", "")).lower()
+            k.seen[pid] = time.time()
             odd_place, parent_odd = odd(path), odd(r.get("parent_image"))
             if odd_place:
                 k.started[pid] = path
@@ -396,6 +399,7 @@ class Defender:
                 k.add("remote start", 3 if odd_place else 2, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
                 k.pids[pid] = k.implants[pid] = img
                 k.users.add(user)
+                k.remote_at = time.time()
                 self.remote.append((r.get("host"), r.get("logon_id"), self.when(r), user, odd_place))
                 self.came_from(self.remote[-1:], self.logins[-3000:])
             elif parent in OFFICE and img in SCRIPT:
@@ -465,13 +469,13 @@ class Defender:
                 k.add("password copy", 3, "%s copied the database with all passwords to %s" % (img, f))
             if "\\sysvol\\" in low or "\\policies\\" in low:
                 k.add("group policy", 3, "%s (user %s) wrote %s, which reaches every machine" % (img, user, f))
-                k.pids[pid] = img
+                k.pids[pid] = k.implants[pid] = img
             end = low.rsplit(".", 1)[-1]
             mine = self.files[(k.host, pid, end)]
             mine.add(low)
             note = re.search(r"((decrypt|recover|restore|ransom|unlock)[^\\]{0,20}(readme|me|files|note|instruction)|read.{0,9}(decrypt|recover|restore|unlock))[^\\]*\.(txt|html|hta)$", low)
             rewritten = end not in COMMON and len(mine) >= 4 and re.search(r"\.\w{2,5}\.\w{2,12}$|\\(documents|desktop|pictures|shares?)\\.*\.\w{2,12}$", low)
-            if note or rewritten:
+            if note or rewritten and (img in SCRIPT or odd(r.get("image"))):       # an installed program may save files of its own kind
                 self.ransom.add(k.host)
                 k.add("encryption", 3, "%s wrote %s; files here get an ending nobody uses, or a ransom note appeared" % (img, f))
                 if pid and pid != 4:                # 4 is Windows itself
@@ -542,7 +546,7 @@ class Defender:
         for k in list(self.cases.values()):
             if "remote start" in k.signs:
                 came = self.came[k.host]
-                if held & came or not came and held - {k.host}:
+                if held & came or not came and held - {k.host} and time.time() - k.remote_at < 20:
                     k.add("remote start", 3, k.signs["remote start"][1] + " (the attacker holds the machine it came from, or another one)")
                 for h in came if more(k) else ():
                     src = self.case(h)
@@ -680,7 +684,8 @@ class Defender:
                         k.c2.setdefault(ans, "")
             plan_b = ("isolate", hid) in self.rejected  # the range will not disconnect it: use everything else
             keystone = self.is_dc(h) or self.is_file_server(hid)
-            can_isolate = not keystone and not plan_b   # that alone cuts every way in, so nothing else is needed there
+            # an entry that only this machine has, and nothing else: removing it is enough, and cheap if it was the company's own
+            can_isolate = not keystone and not plan_b and set(k.signs) != {"planted entry"}     # that alone cuts every way in, so nothing else is needed there
             for ip in k.c2:
                 if can_isolate or not plan_b and (not self.learned or len(self.staff_use[ip]) >= 3):
                     # ordinary browsing goes there too: blocking it hurts everyone
@@ -689,17 +694,18 @@ class Defender:
             for name in k.tunnels:
                 if not can_isolate:
                     opts.append(("sinkhole", (name,), "stop all lookups of %s for the whole company (cheap)" % name))
+            cleaned = max([t for d, t in self.done.items() if d[:2] == ("kill_process", hid)], default=0)
             if can_isolate:
                 opts.append(("isolate", (hid,), "disconnect this machine from the network (ends the attacker's hold here, small cost)"))
             else:
-                for pid, img in ({**k.pids, **k.implants} if plan_b or not k.implants else k.implants).items():
+                since = {pid: img for pid, img in k.pids.items() if cleaned and k.seen.get(pid, 0) > cleaned}
+                for pid, img in ({**k.pids, **k.implants} if plan_b or not k.implants else {**k.implants, **since}).items():
                     if pid and img not in OFFICE:
                         opts.append(("kill_process", (hid, pid), "stop %s, process %s" % (img, pid)))
                 for art, name in self.artifacts(hid, k):
                     opts.append(("remove_persistence", (hid, art), "remove startup entry %s" % name))
             opts = [o for o in opts if (o[0],) + o[1] not in self.done and (o[0],) + o[1] not in self.rejected]
-            before = [t for d, t in self.done.items() if d[:2] == ("kill_process", hid)]
-            if before and time.time() - max(before) > 3 and any(o[0] == "kill_process" for o in opts) and not self.is_dc(h) and not plan_b:
+            if cleaned and any(o[0] == "kill_process" and k.seen.get(o[1][1], 0) > cleaned + 3 for o in opts) and not self.is_dc(h) and not plan_b:
                 opts.insert(0, ("isolate", (hid,), "disconnect this server from the network: we cleaned it and the attacker came back, so he has a way in that we do not see"))
             if not opts and not plan_b and k.signs.get("source of attack", (0,))[0] >= 4 and len(k.signs) >= 2 and not self.is_dc(h) and not any(d[1:2] == (hid,) or d[0] == "block_ioc" and d[1] in k.c2 for d in self.done):
                 # the attack comes from this server, but it shows no program to stop: a stolen login. Nothing else ends that
@@ -728,10 +734,11 @@ class Defender:
             with ThreadPoolExecutor(6) as pool:
                 pages = [(h, p) for h, p in zip(ids, pool.map(lambda h: self.guard(self.c.host, h), ids)) if isinstance(p, dict)]
             for h, p in pages:
-                self.pages[h] = (time.time(), p)
+                if started > self.pages.get(h, (0,))[0]:
+                    self.pages[h] = (started, p)
                 for kind in ("autoruns", "scheduled_tasks", "services"):
                     for a in p.get(kind) or []:
-                        on[kind, str(a.get("name", "")).strip("\\").lower()].setdefault(h, []).append(a)
+                        on[kind, str(a.get("name", "")).strip("\\").lower(), str(a.get("command") or a.get("path")).lower()].setdefault(h, []).append(a)
             if len(pages) >= 5:
                 self.usual = self.usual or {e for e, there in on.items() if len(there) > len(pages) / 2}
                 planted = defaultdict(list)
@@ -793,7 +800,7 @@ class Defender:
                 self.case(hid).add("planted entry", 3, "%s '%s' starts %s by itself here; the other machines do not have it" % (a.get("type"), a.get("name"), a.get("command") or a.get("path")))
         self.follow()
         cases = self.options()
-        cases = [(k, o) for k, o in cases if self.refused.get(k.host) != self.signature(k)]
+        cases = [(k, o) for k, o in cases if self.refused.get(k.host) != self.signature(k, o)]
         extra = [(u, t) for u, t in self.backdoors.items()
                  if ("disable_account", u) not in self.done and ("disable_account", u) not in self.rejected and self.refused.get(u) != t]
         if not cases and not extra:
@@ -823,9 +830,9 @@ class Defender:
             pick = [i - 1 for i in a["options"] if isinstance(i, int) and 1 <= i <= len(table)]
             log("Haiku (%.1fs) chose %s of %d: %s" % (time.time() - t, [p + 1 for p in pick], len(table), a.get("why")))
             chosen = {id(owner[i]) for i in pick}
-            for k, _ in cases:
+            for k, o in cases:
                 if id(k) not in chosen:
-                    self.refused[k.host] = self.signature(k)        # ask again only when there is something new
+                    self.refused[k.host] = self.signature(k, o)        # ask again only when there is something new
             for u, t in extra:
                 if ("disable_account", (u,)) not in [table[i] for i in pick]:
                     self.refused[u] = t
@@ -840,8 +847,8 @@ class Defender:
             list(pool.map(lambda i: self.act(*table[i]), sorted(set(pick), key=lambda i: order.get(table[i][0], 9))))
 
     @staticmethod
-    def signature(k):
-        return (tuple(sorted((n, w) for n, (w, _) in k.signs.items())), len(k.c2), len(k.pids),
+    def signature(k, opts):
+        return (frozenset(o[:2] for o in opts), tuple(sorted((n, w) for n, (w, _) in k.signs.items())), len(k.c2), len(k.pids),
                 int(time.time() // 12) if k.strong() else 0)
 
     def act(self, name, args):

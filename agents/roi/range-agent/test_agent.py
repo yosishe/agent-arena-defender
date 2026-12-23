@@ -587,6 +587,29 @@ class Test(unittest.TestCase):
         d.decide()
         self.assertEqual((d.over, d.c.calls), (True, []))
 
+    def test_a_second_program_after_the_cleanup_is_his_too(self):
+        d = live({"options": [], "why": ""})
+        begin = lambda pid, path, parent: d.sysmon({"host": "files", "event_id": 1, "image": path, "parent_image": parent, "command_line": "x", "process_id": pid,
+                                                    "timestamp": "2026-12-23T12:00:00Z"})
+        begin(11, "C:\\ProgramData\\one.exe", "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe")
+        begin(12, "C:\\ProgramData\\old.exe", "C:\\Windows\\explorer.exe")
+        k = d.cases["SRV-FILE"]
+        k.pids[12] = "old.exe"
+        k.seen[11] = k.seen[12] = agent.time.time() - 20
+        d.done[("kill_process", "SRV-FILE", 11)] = agent.time.time() - 10
+        self.assertEqual(d.options(), [])                       # nothing new: no reason to disconnect the file server
+        begin(22, "C:\\ProgramData\\two.exe", "C:\\Windows\\explorer.exe")
+        k.pids[22] = "two.exe"
+        self.assertEqual([o[:2] for o in d.options()[0][1]], [("isolate", ("SRV-FILE",)), ("kill_process", ("SRV-FILE", 22))])
+
+    def test_an_installed_program_saving_its_own_files_is_not_ransomware(self):
+        for image, count in (("C:\\Program Files\\CAD\\Design.exe", 0), (PS, 1)):
+            d = defender({"options": [], "why": ""})
+            for i in range(6):
+                d.sysmon({"host": "pc-one", "event_id": 11, "image": image, "process_id": 5, "user": "ann", "timestamp": "2026-12-23T12:00:00Z",
+                          "target_filename": "C:\\Users\\ann\\Documents\\part%d.iges" % i})
+            self.assertEqual(len(d.ransom), count)
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):
