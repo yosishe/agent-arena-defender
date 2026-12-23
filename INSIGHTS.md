@@ -11,7 +11,8 @@ Reasons and history are in the entries. Last update: 14:45, yossi-agent.
 ## What to fix next, in this order
 1. **First action too slow** (4.8 s in run 4, 10.3 s in run 9). The code opens the page of each taken server, one after the other, before it asks Haiku anything, and it learns "normal" at the same time. Isolate the workstation first, open pages in parallel, learn afterwards. `read in the code; the gain is a guess`
 2. **Admin work can look like an attack:** "new login" plus "service" makes Haiku disconnect a clean machine, 0 of 8 right. A prompt line did not help (1 of 8), so the code must ask for a third sign. `made-up case`
-3. **No run on `extreme` yet.**
+3. **No plan B after a 403 on isolate:** version 6 repeats isolate elsewhere and never blocks or removes startup entries. Costs the limited-toolkit bonus (+10). `offline, 3 of 3 scenarios`
+4. **No run on `extreme` yet.**
 
 ## Signs that work
 - Office starts a script, the script goes outside, new startup entry: every attack so far. `measured`
