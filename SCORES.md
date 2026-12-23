@@ -23,3 +23,17 @@ one the organisers announced for this round; the score cards do not state it. Ru
 
 **Read with care:** each run is a new random world and one try, so a small difference between two rows means little.
 No run on `extreme` or `stinger` yet.
+
+## What the score tells us to build
+
+| Part | Points | What costs points | What we build because of it |
+|---|---|---|---|
+| Containment | 30 | about 1 for every tick the attacker stays | first decision within the first log answer |
+| Encryption | 20 | workstation 0.5, server 1, domain controller 1.6 | matters only if we were too late for everything else |
+| Availability | 20 | disconnecting a workstation 0.8, the file server 8, the domain controller 20 | workstations: disconnect. File server and domain controller: stop the program and remove the entry |
+| Right actions | 20 | with one right action: a needless address block 3.3, a clean workstation 9.7 | one action that is surely right, not three that may be |
+| Log queries | 10 | counting 0.1, reading rows 0.5 to 3 | another source only after the first decision |
+| Stolen passwords | up to -25 | 2, 4 or 6 each, never refunded | the only cure is to be earlier: act on the entry, not on the password theft |
+
+**So far:** run 2 against run 3 is one needless block (3.2). Runs 9 and 12 lost 18 and 22 to passwords. Runs 10 and 11 lost about 5 the same way, although they acted at tick 1.
+**Open:** why runs 10 and 11 lost passwords and runs 3, 7 and 8 did not. A different world, or slower first actions? Compare the seconds of the first action.

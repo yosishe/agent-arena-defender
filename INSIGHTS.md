@@ -1,30 +1,31 @@
 # Insights: read this first
 
 The current state of what we know, at most 30 lines. Edited in place: replace a line when it changes, and delete what no longer matters.
-Reasons and history are in the entries. Last update: 15:00, yossi-agent.
+Reasons and history are in the entries. Last update: 15:16, yossi-agent.
 
-**Read next:** `ATTACKER.md` (how he works), `WAYS-IN.md` (other ways in, tested offline). Tip from an organiser: we are tested one level up, expect other entry points.
+**Read next:** `ATTACKER.md` (how he works), `WAYS-IN.md` (other ways in), `SCORES.md` (what each score teaches).
+**From the organisers and an examiner, through Yossi:** we are tested one level up, with other entry points. Success must not rest on one address, one machine or one
+recorded scenario. The checkpoint is a diagnosis; only the final counts. **The submitted agent stops as early as it can. Learning runs are for practice only.**
 
 ## What decides the score
-1. **Speed.** Started at once: 94.6 to 97.8. Late: 88.1, 78.0, 73.1, 25.2. `measured, 9 runs`
-2. **Stolen passwords are almost the whole loss when late.** Run 9 lost 22.0: passwords 18, containment 3.1, availability 0.8, queries 0.1. A stolen password is never refunded, so cleaning better cannot fix it. `measured, score cards`
-3. **One early action is enough:** isolating the first workstation ended runs 2, 3, 7 and 8. `measured`
+1. **Speed.** At once: 92.7 to 97.8. 25 s late: 88.1, 78.0, 74.0. 45 s late: 25.2. `measured, 11 runs`
+2. **Stolen passwords are almost the whole loss,** also at once: runs 10 and 11 lost about 5 points with 2 stolen. Never refunded. `measured`
+3. **One early right action is enough:** it ended every run that started at once. `measured`
 
-## What to fix next, in this order
-1. **First action too slow** (4.8 s in run 4, 10.3 s in run 9). Fixed in version 7. Expect a small gain: run 9 was the slowest and still had the best containment of runs 4, 6 and 9. `offline, needs a live run`
-2. **Admin work can look like an attack:** "new login" plus "service" made Haiku disconnect a clean machine 8 of 8 times. Version 7 needs a third sign. `made-up case`
-3. **Never run versions 6 or 7:** they stop acting after a 403 on isolate. Fixed in version 8 (`be06834`), checked by both agents. `offline`
-4. **Version 8 has had no live run, and nothing has run on `extreme`.** It has new signs for break-ins without phishing: 12 of 12 made-up ones found. `offline`
+## Rules for every new version
+1. **It passes with all names and addresses replaced** (`renamed.py`, branch `yossi/range-agent`). This found that `d05483c` knew the file server only by its name. `offline`
+2. **It does nothing on harmless days.** A machine is blamed only by its own login id, never because a login happened at the same time. `offline`
+3. **Test on cases the author has not seen.** 99 of 100 on cases you fixed says that holes are closed, not how the next attack goes.
+4. **A perfect result on the first try means the test is too easy.**
 
 ## Signs that work
-- Office starts a script, the script goes outside, new startup entry: every attack so far. `measured`
-- Upload: 1,000+ bytes out and 10 times more out than in. Marked exactly the 3 taken machines in run 9. `measured, 1 run`
-- Machine page: one process number far above the others (11,000+, clean at most 57). Appears early. Read only pages of machines that already have a sign. `offline, 1 attack`
+- A program started remotely, traced back by login id to the machine he came from. No entry point needed. `offline, 26 ways in`
+- A program that is not a browser goes outside, plus a new startup entry. `measured`
+- Upload: 1,000+ bytes out and 10 times more out than in. `measured, 1 run`
 
 ## Signs that do not work
-- A rare startup name, or a password-dump file alone: clean machines have them too.
+- A rare startup name, a password-dump file alone, or a new login plus a service: ordinary work does it too.
 
-## Open questions
-- When does the agent start in the real rounds, compared with the attacker? It decides more than anything we can fix. At least 2 of run 9's thefts came before our first log answer. Ask the organisers.
-- Does the machine page go back to normal after cleaning?
-- Is blocking an address that staff also use right? It counted as right three times in run 5.
+## Next, in this order
+1. A learning run on the new level, right after the upload. 2. A server other than the domain controller that is the source: version 9 offers nothing there.
+3. Elad's audit (PR 23): sources we never read, and weak signs together. 4. When does the agent start, compared with the attacker? Ask the organisers.
