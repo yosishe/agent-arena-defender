@@ -539,6 +539,54 @@ class Test(unittest.TestCase):
         d.decide()
         self.assertEqual(weight(d, "SRV-FILE", "source of attack"), 4)
 
+    def test_only_the_file_server_and_the_domain_controller_stay_connected(self):
+        for pc, name, action in (("SRV-WEB", "web-one", "isolate"), ("SRV-FILE", "files", "kill_process"), ("DC01", "dc-one", "kill_process")):
+            d = live({"options": [1, 2, 3], "why": ""})
+            d.hosts["SRV-WEB"] = {"id": "SRV-WEB", "hostname": "web-one", "role": "fileserver"}
+            d.by_name["web-one"] = "SRV-WEB"
+            d.sysmon({"host": name, "event_id": 1, "image": PS, "parent_image": "C:\\Windows\\System32\\inetsrv\\w3wp.exe", "command_line": "whoami", "process_id": 5,
+                      "timestamp": "2026-12-23T12:00:00Z"})
+            d.decide()
+            self.assertEqual([c[:2] for c in d.c.calls if c[0] != "scorecard"][:1], [(action, pc)])
+            self.assertEqual(any(c[0] == "isolate" for c in d.c.calls), action == "isolate")
+
+    def test_an_entry_that_only_one_machine_has_was_planted(self):
+        d = live({"options": [1], "why": ""})
+        for i in range(6):
+            d.hosts["W%d" % i] = {"id": "W%d" % i, "hostname": "w%d" % i, "role": "workstation"}
+        script = {"artifact_id": "a9", "type": "iis_handler", "name": "x.asp", "path": "C:\\inetpub\\wwwroot\\x.asp"}
+        d.c.host = lambda h: dict(PAGE, autoruns=PAGE["autoruns"] + [script]) if h == "SRV-FILE" else PAGE
+
+        def once(s):
+            d.over = True
+        real, agent.time.sleep = agent.time.sleep, once
+        try:
+            d.sweep()
+        finally:
+            agent.time.sleep = real
+        d.over = False
+        self.assertEqual({h: [a["name"] for a in v] for h, v in d.planted.items()}, {"SRV-FILE": ["x.asp"]})
+        d.decide()
+        self.assertIn(("remove_persistence", "SRV-FILE", "a9"), d.done)
+
+    def test_what_staff_do_every_day_is_not_even_a_question(self):
+        d, seen = defender(None), []
+        d.ask = lambda text: seen.append(text) or {"options": [], "why": ""}
+        for cmd in ("net localgroup administrators", "nltest /dclist:", "whoami /priv"):
+            d.sysmon({"host": "pc-one", "event_id": 1, "image": "C:\\Windows\\System32\\%s.exe" % cmd.split()[0], "parent_image": "C:\\Windows\\explorer.exe",
+                      "command_line": cmd, "process_id": 5, "timestamp": "2026-12-23T12:00:00Z"})
+        d.decide()
+        self.assertEqual(seen, [])
+
+    def test_nothing_is_done_after_the_end(self):
+        d = live({"options": [1], "why": ""})
+        d.done[("isolate", "PC2")] = 0
+        d.c.scorecard = lambda: {"outcome": "evicted"}
+        for r in (out("pc-one", "C:\\ProgramData\\s.exe"),) * 3 + (startup("pc-one"),):
+            d.sysmon(r)
+        d.decide()
+        self.assertEqual((d.over, d.c.calls), (True, []))
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):

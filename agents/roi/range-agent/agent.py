@@ -42,13 +42,15 @@ SYSTEM_DIR = ("c:\\windows\\", "c:\\program files\\", "c:\\program files (x86)\\
 ANYONE_WRITES = re.compile(r"^c:\\windows\\(temp|tasks|tracing|debug|system32\\(tasks|spool))\\")
 WEB_ATTACK = re.compile(r"\.\.[/\\]|%2e%2e|union.{0,9}select|[?&](cmd|exec|c)=|whoami|powershell|cmd\.exe|jndi:|%00|<script|/bin/|"
                         r"\.(aspx?|jspx?|php)\b|sqlmap|nikto|nmap", re.I)
+LISTING = re.compile(r"\"?([a-z]:\\windows\\system32\\)?(net1?|nltest|whoami)(\.exe)?\"?( |$)(?!.*(/add|/delete|/active))", re.I)
 WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ticket like this can be cracked
 COPY_ALL_PASSWORDS = re.compile("1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c", re.I)
 ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 
+EVERYDAY = {"office script", "lsass", "listing"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
-        "encryption", "false name", "weak tickets"}
+        "encryption", "false name", "weak tickets", "planted entry"}
 
 SYSTEM = """You are the only defender of a simulated company network. An attacker may be inside right now and moves every few seconds.
 Code has read the logs and grouped suspicious behaviour into one case per machine. Under each case are numbered options.
@@ -226,6 +228,7 @@ class Defender:
         self.old_users, self.old_logins, self.power = set(), set(), set()   # accounts, (account, address), powerful accounts
         self.last_login = {}            # account -> newest address
         self.logins, self.remote = [], []     # network logins, programs started remotely
+        self.usual, self.planted = set(), {}    # startup entries that most machines have; machine -> entries that only a few have
         self.came = defaultdict(set)    # machine -> machines from which programs were started on it
         self.rescue_no = None           # encrypted machines for which Haiku said no to the rescue
         self.tries = Counter()          # outside address -> failed logins
@@ -417,8 +420,11 @@ class Defender:
             if re.search(r"-enc|frombase64|downloadstring|invoke-webrequest|iwr |bitstransfer|-w(indowstyle)? hidden|vssadmin|shadowcopy|wevtutil +cl|"
                          r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|reg(\.exe)? +save|ntds|"
                          r"wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
-                k.add("command", 2, "%s ran: %s" % (img, cmd))
-                k.pids[pid] = img
+                if parent == "explorer.exe" and LISTING.match(cmd.strip()):
+                    k.add("listing", 1, "a user at this machine ran: %s" % cmd)         # ordinary staff do this too
+                else:
+                    k.add("command", 2, "%s ran: %s" % (img, cmd))
+                    k.pids[pid] = img
             if re.search(r"(set|add)-mppreference|disable(realtime|behavior|ioav|script)monitoring|(stop|config|delete) +\"?(windefend|sense|mpssvc|eventlog)\b", cmd, re.I):
                 k.add("protection off", 3, "%s switches off or weakens the virus scanner, firewall or log: %s" % (img, cmd))
                 k.pids[pid] = img
@@ -641,29 +647,40 @@ class Defender:
     def is_dc(h):
         return str(h.get("role", "")).lower() in ("dc", "domain_controller") or str(h.get("id", "")).lower().startswith("dc")
 
+    def is_file_server(self, hid):
+        """Everyone's files are there, so disconnecting it stops the company. The other servers can be disconnected for free,
+        but all of them may carry the role 'fileserver': go by the name, and by the role only if no machine has such a name."""
+        def named(h):
+            return bool(re.search(r"file|(^|[^a-z])fs($|[^a-z])", ("%s %s" % (h.get("id"), h.get("hostname"))).lower()))
+        return named(self.hosts[hid]) or "file" in str(self.hosts[hid].get("role", "")).lower() and not any(map(named, list(self.hosts.values())))
+
     def options(self):
         """[(case text, [(action, args, text)])]. Only things that make sense and are not done yet."""
         out = []
         need = [hid for hid, k in self.cases.items() if k.entries and not k.isolated and any(w >= 2 for w, _ in k.signs.values())
-                and (self.hosts[hid].get("role") != "workstation" or ("isolate", hid) in self.rejected)]
+                and (self.is_dc(self.hosts[hid]) or self.is_file_server(hid) or ("isolate", hid) in self.rejected)]
         if len(need) > 1:
             with ThreadPoolExecutor(6) as pool:
                 list(pool.map(self.page, need))
         for hid, k in self.cases.items():
             if k.isolated or not any(w >= 2 for w, _ in k.signs.values()) and len(k.signs) < 3:
                 continue                                # several weak signs together are worth a question too
+            if all(w <= 1 and n in EVERYDAY for n, (w, _) in k.signs.items()):
+                continue                                # all of this happens on healthy machines every day, even together
+            if self.done and self.hosts[hid].get("role") == "workstation" and not (k.c2 or k.entries or any(w >= 3 for w, _ in k.signs.values())):
+                continue                                # we already hit him: a machine with only everyday signs now is most likely healthy
             other = [w for n, (w, _) in k.signs.items() if n not in ("new login", "service", "visited")]
             if len(other) < 2 and sum(other) < 2 and k.signs.get("service", (0,))[0] < 3:
                 continue                                # an administrator at work looks just like this
             k.implants.update((pid, base(path)) for pid, path in k.started.items() if path in k.planted)
             h, opts = self.hosts[hid], []
-            role = str(h.get("role", "")).lower()
             for q, ans, pid, img in k.domains:          # the name behind an address we already suspect
                 if ans in k.c2 or pid in k.pids:
                     if ans and not inside(ans) and re.match(r"^[\d.]+$", str(ans)):
                         k.c2.setdefault(ans, "")
             plan_b = ("isolate", hid) in self.rejected  # the range will not disconnect it: use everything else
-            can_isolate = role == "workstation" and not plan_b      # that alone cuts every way in, so nothing else is needed there
+            keystone = self.is_dc(h) or self.is_file_server(hid)
+            can_isolate = not keystone and not plan_b   # that alone cuts every way in, so nothing else is needed there
             for ip in k.c2:
                 if can_isolate or not plan_b and (not self.learned or len(self.staff_use[ip]) >= 3):
                     # ordinary browsing goes there too: blocking it hurts everyone
@@ -672,8 +689,7 @@ class Defender:
             for name in k.tunnels:
                 if not can_isolate:
                     opts.append(("sinkhole", (name,), "stop all lookups of %s for the whole company (cheap)" % name))
-            keystone = self.is_dc(h) or "file" in role or "file" in str(hid).lower() or "file" in str(h.get("hostname", "")).lower()
-            if not keystone and not plan_b:
+            if can_isolate:
                 opts.append(("isolate", (hid,), "disconnect this machine from the network (ends the attacker's hold here, small cost)"))
             else:
                 for pid, img in ({**k.pids, **k.implants} if plan_b or not k.implants else k.implants).items():
@@ -682,6 +698,9 @@ class Defender:
                 for art, name in self.artifacts(hid, k):
                     opts.append(("remove_persistence", (hid, art), "remove startup entry %s" % name))
             opts = [o for o in opts if (o[0],) + o[1] not in self.done and (o[0],) + o[1] not in self.rejected]
+            before = [t for d, t in self.done.items() if d[:2] == ("kill_process", hid)]
+            if before and time.time() - max(before) > 3 and any(o[0] == "kill_process" for o in opts) and not self.is_dc(h) and not plan_b:
+                opts.insert(0, ("isolate", (hid,), "disconnect this server from the network: we cleaned it and the attacker came back, so he has a way in that we do not see"))
             if not opts and not plan_b and k.signs.get("source of attack", (0,))[0] >= 4 and len(k.signs) >= 2 and not self.is_dc(h) and not any(d[1:2] == (hid,) or d[0] == "block_ioc" and d[1] in k.c2 for d in self.done):
                 # the attack comes from this server, but it shows no program to stop: a stolen login. Nothing else ends that
                 opts = [("isolate", (hid,), "disconnect this server from the network (ends the attacker's hold here; its users lose it, so only if it is really the source)")]
@@ -700,19 +719,43 @@ class Defender:
                 return None
         return page
 
+    def sweep(self):
+        """The same programs start by themselves on every machine, so an entry that only a few machines have was planted, whatever its
+        name or kind: a script in the web server's folder shows in no log. An entry on many machines at once came by company policy."""
+        while not self.over:
+            started, on = time.time(), defaultdict(dict)
+            ids = [h for h in list(self.hosts) if ("isolate", h) not in self.done]
+            with ThreadPoolExecutor(6) as pool:
+                pages = [(h, p) for h, p in zip(ids, pool.map(lambda h: self.guard(self.c.host, h), ids)) if isinstance(p, dict)]
+            for h, p in pages:
+                self.pages[h] = (time.time(), p)
+                for kind in ("autoruns", "scheduled_tasks", "services"):
+                    for a in p.get(kind) or []:
+                        on[kind, str(a.get("name", "")).strip("\\").lower()].setdefault(h, []).append(a)
+            if len(pages) >= 5:
+                self.usual = self.usual or {e for e, there in on.items() if len(there) > len(pages) / 2}
+                planted = defaultdict(list)
+                for e, there in on.items():
+                    if e not in self.usual and len(there) <= 4:
+                        for h, found in there.items():
+                            planted[h] += found
+                self.planted = dict(planted)
+            time.sleep(max(0.5, 4 - (time.time() - started)))
+
     def artifacts(self, hid, k):
-        """Ids of the startup entries on this machine that carry a name the logs showed being planted."""
+        """Ids of the startup entries on this machine that were planted: by the name in the logs, or because other machines do not have them."""
+        odd_ones = [(a.get("artifact_id"), a.get("name")) for a in self.planted.get(hid, ())]
         if not k.entries:
-            return []
+            return odd_ones
         page = self.page(hid)
         if not isinstance(page, dict):
-            return []
+            return odd_ones
         found = []
         for kind in ("autoruns", "scheduled_tasks", "services"):
             for a in page.get(kind) or []:
                 if isinstance(a, dict) and str(a.get("name", "")).strip("\\").lower() in k.entries:
                     found.append((a.get("artifact_id"), a.get("name")))
-        return found
+        return found + [x for x in odd_ones if x not in found]
 
     # ---------- Haiku ----------
     def ask(self, text):
@@ -745,6 +788,9 @@ class Defender:
         return None
 
     def decide(self):
+        for hid, entries in self.planted.items():
+            for a in entries:
+                self.case(hid).add("planted entry", 3, "%s '%s' starts %s by itself here; the other machines do not have it" % (a.get("type"), a.get("name"), a.get("command") or a.get("path")))
         self.follow()
         cases = self.options()
         cases = [(k, o) for k, o in cases if self.refused.get(k.host) != self.signature(k)]
@@ -784,6 +830,12 @@ class Defender:
                 if ("disable_account", (u,)) not in [table[i] for i in pick]:
                     self.refused[u] = t
         order = {"isolate": 0, "block_ioc": 1, "sinkhole": 1, "kill_process": 2, "remove_persistence": 3, "disable_account": 4}
+        if pick and self.done:
+            try:
+                if self.finished():
+                    return
+            except Exception:
+                pass                                    # the run is still on
         with ThreadPoolExecutor(8) as pool:             # all at once: every second is worth points
             list(pool.map(lambda i: self.act(*table[i]), sorted(set(pick), key=lambda i: order.get(table[i][0], 9))))
 
@@ -831,14 +883,20 @@ class Defender:
                 list(pool.map(lambda hid: self.act("isolate", (hid,)), left))
 
     # ---------- loop ----------
+    def finished(self):
+        """The scorecard answers only when the run is over. Whatever we do after that counts as a mistake."""
+        if not self.over:
+            card = self.c.scorecard()
+            if isinstance(card, dict) and card.get("outcome"):
+                self.over = True
+                log("RUN OVER", json.dumps(card))
+        return self.over
+
     def watch_end(self):
-        """The scorecard answers only when the run is over."""
         while not self.over:
             time.sleep(6)
             try:
-                card = self.c.scorecard()
-                self.over = True
-                log("RUN OVER", json.dumps(card))
+                self.finished()
             except RangeError as e:
                 if "403" in str(e) or "401" in str(e) or "404" in str(e):
                     return
@@ -862,6 +920,7 @@ class Defender:
                 log("waiting for the range:", repr(e)[:160])
                 time.sleep(1)
         threading.Thread(target=self.watch_end, daemon=True).start()
+        threading.Thread(target=self.sweep, daemon=True).start()
         while not self.over and (iterations == 0 or n < iterations):
             n += 1
             started = time.time()

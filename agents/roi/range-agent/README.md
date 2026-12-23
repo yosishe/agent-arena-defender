@@ -126,6 +126,15 @@ field names in those lines are partly guesses.
 - **Upload sign (T1041):** at least 1,000 bytes out and 10 times more out than in. In the last live run it marked the three taken
   machines and no others.
 
+## Version 14: lessons from the lost runs on `extreme`
+
+- **Hidden way back in (T1505.003):** the attacker left a script in the web server's folder that no log shows. `sweep()` compares the startup entries of all
+  machines every 4 seconds; an entry that at most 4 machines have, and that was not there on most machines, was planted, whatever its name or type.
+- **Servers:** disconnecting the web, SQL, print or management server costs no availability (organisers' scoring reference), so they are now
+  treated like workstations. Only the file server and the domain controller stay connected. All five servers carry the role `fileserver`, so the name decides.
+- **False alarms:** `net localgroup`, `nltest` and `whoami` typed by a person are a weak sign, and a machine with only everyday signs is no longer a question.
+- **After a success:** the agent asks whether the run is over before it acts again, and then disconnects a workstation only for a strong sign.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |
