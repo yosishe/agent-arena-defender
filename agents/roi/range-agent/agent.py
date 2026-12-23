@@ -48,7 +48,7 @@ WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ti
 COPY_ALL_PASSWORDS = re.compile("1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c", re.I)
 ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 
-EVERYDAY = {"office script", "lsass", "listing", "windows outside", "ordinary task"}
+EVERYDAY = {"office script", "lsass", "listing", "windows outside", "ordinary task", "ordinary entry"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
         "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell", "hidden program", "break-in chain"}
@@ -60,7 +60,7 @@ Answer with the numbers of the options to carry out now.
 What is at stake, out of 100 points: throwing the attacker out before he encrypts files is worth about 80, and every 4 seconds of delay cost 1.
 Disconnecting an innocent machine costs about 9. So act at once on a machine he holds, and leave ordinary machines alone.
 
-How to tell them apart. Every sign is marked:
+How to tell them apart. Code marked every sign and counted them in the first line of each case:
 - ORDINARY: healthy machines show it every day. It counts for nothing, not even two or three of them together.
 - RARE: ordinary work hardly ever causes it. One is enough: choose all options of that case, on servers too.
 - No mark: two or more of these on one machine mean that the attacker holds it. Choose ALL options of that case, because one way in left open
@@ -225,6 +225,8 @@ class Defender:
         self.notes = set()              # machines with a file that is called like a ransom note
         self.tasks = defaultdict(set)   # ordinary tool that a new task starts -> machines
         self.links = defaultdict(dict)  # machine -> last time of: script started by Office, new startup entry, contact with the outside
+        self.spread = defaultdict(set)  # program that a new startup entry or task starts -> machines
+        self.wrote = defaultdict(set)   # machine -> programs of its new startup entries
         self.made = defaultdict(set)    # machine -> tools its new tasks start; None: something that is not ordinary
         self.common = set()             # signs that many machines show at once: ordinary here, whatever they are
         self.goers = defaultdict(lambda: defaultdict(set))      # program -> outside address -> machines from which it went there
@@ -356,6 +358,10 @@ class Defender:
             self.cases[hid] = Case(hid, self.common)
         return self.cases[hid]
 
+    def everywhere(self, path):
+        """Software that is rolled out to the company; he plants a program on a machine or two at a time."""
+        return len(self.spread[path]) >= 5 and not program(path).startswith("powershell") and base(path) not in SCRIPT
+
     def link(self, k, what, r):
         """Office starts a script, a program is planted and something goes outside: each is ordinary, all on one machine in one minute is a break-in."""
         mine = self.links[k.host]
@@ -374,8 +380,13 @@ class Defender:
 
     def meet(self, r):
         """Remember who goes outside where, and who makes which tasks, before anything is judged: what many machines do is ordinary."""
-        if r.get("event_id") == 4698 and self.tool(r):
-            self.tasks[self.tool(r)].add(str(r.get("host")).lower())
+        host = str(r.get("host")).lower()
+        if r.get("event_id") == 4698:
+            self.spread[program(r.get("command"))].add(host)
+            if self.tool(r):
+                self.tasks[self.tool(r)].add(host)
+        elif r.get("event_id") == 13:
+            self.spread[program(r.get("details"))].add(host)
         if r.get("event_id") == 3 and not inside(r.get("destination_ip", "")):
             self.goers[str(r.get("image")).lower()][r["destination_ip"]].add(str(r.get("host")).lower())
 
@@ -456,8 +467,9 @@ class Defender:
                 k.add("startup", 2, "%s (user %s) wrote a startup entry %s -> %s" % (img, user, name, value))
                 k.entries.add(name.strip("\\").lower())
                 k.planted.add(program(value))
+                self.wrote[k.host].add(program(value))
                 k.users.add(user)
-                if odd(program(value)):
+                if odd(program(value)) and not self.everywhere(program(value)):
                     self.link(k, "entry", r)
         elif ev == 1:
             parent, cmd = base(r.get("parent_image")), str(r.get("command_line", ""))
@@ -699,7 +711,7 @@ class Defender:
         elif ev == 4698 and (str(r.get("subject_user", "")).lower() not in ("localsystem", "nt authority\\system", "system", "")
                              or ":" in program(r.get("command")) and odd(program(r.get("command")))
                              or any(x in str(r.get("command")).lower() for x in SCRIPT)):
-            self.made[k.host].add(self.tool(r))
+            self.made[k.host].add(self.tool(r) or program(r.get("command")) + "|")          # "|": not an ordinary tool
             k.add("task", 2, "user %s created scheduled task %s -> %s" % (r.get("subject_user"), r.get("task_name"), r.get("command")))
             k.entries.add(str(r.get("task_name", "")).strip("\\").lower())
         elif ev == 4624 and r.get("logon_type") in (3, 10):
@@ -933,8 +945,10 @@ class Defender:
         if self.ransom:
             return
         for h, k in self.cases.items():         # a task with a tool that others here make tasks with too is everyday work
-            if "task" in k.signs and self.made[h] and all(t and len(self.tasks[t]) >= 3 for t in self.made[h]):
+            if "task" in k.signs and self.made[h] and all(self.everywhere(t[:-1]) if t[-1:] == "|" else len(self.tasks[t]) >= 3 for t in self.made[h]):
                 k.add("ordinary task", 1, k.signs.pop("task")[1])
+            if "startup" in k.signs and self.wrote[h] and all(map(self.everywhere, self.wrote[h])):
+                k.add("ordinary entry", 1, k.signs.pop("startup")[1])
         there = Counter(n for k in self.cases.values() for n in k.signs)
         for n, machines in there.items():
             if machines >= (10 if self.done else 6) and n not in EVERYDAY:
@@ -976,8 +990,10 @@ class Defender:
         lines, table, owner = [], [], []
         for k, opts in cases:
             h = self.hosts[k.host]
-            lines.append("CASE %s (%s, %s), %d different signs" % (k.host, h.get("hostname"), h.get("role"), len(k.signs)))
-            lines += ["<log_data>"] + ["- %s%s: %s" % (n, " (RARE)" if w >= 3 and n in RARE else " (ORDINARY)" if w < 3 and n in EVERYDAY else "", t) for n, (w, t) in k.signs.items()] + ["</log_data>", "Options:"]
+            marks = {n: "RARE" if w >= 3 and n in RARE else "ORDINARY" if w < 3 and n in EVERYDAY else "" for n, (w, _) in k.signs.items()}
+            count = Counter(marks.values())
+            lines.append("CASE %s (%s, %s): %d RARE, %d without a mark, %d ORDINARY" % (k.host, h.get("hostname"), h.get("role"), count["RARE"], count[""], count["ORDINARY"]))
+            lines += ["<log_data>"] + ["- %s%s: %s" % (n, marks[n] and " (%s)" % marks[n], t) for n, (_, t) in k.signs.items()] + ["</log_data>", "Options:"]
             for a, args, text in opts:
                 table.append((a, args))
                 owner.append(k)
@@ -992,7 +1008,7 @@ class Defender:
         t = time.time()
         a = self.ask("Already done: %s\n\n%s\nWhich options should be carried out now?" % (clean(done, 900), "\n".join(lines)))
         if a is None:
-            pick = [i for i, k in enumerate(owner) if (k.strong() if k else "then added to" in self.backdoors[table[i][1][0]])]
+            pick = [i for i, k in enumerate(owner) if (k.strong() or k.signs.keys() & {"strange shell", "break-in chain"} if k else "then added to" in self.backdoors[table[i][1][0]])]
             log("acting without Haiku on cases with several signs:", len(pick), "options")
         else:
             pick = [i - 1 for i in a["options"] if isinstance(i, int) and 1 <= i <= len(table)]

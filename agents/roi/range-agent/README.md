@@ -256,7 +256,24 @@ Version 23 saw the right machine at 7.8 s but waited for the machine pages, beca
 for a program in an unusual folder is written, and something that is no browser goes outside. Each is ordinary, together they are a break-in.
 
 Offline: found at the first look in all five saved worlds where he came in through Office; no healthy machine touched on the day before the
-attack in seven worlds (two starting times each). The older checks give the same results. Not yet played live.
+attack in seven worlds (two starting times each). The older checks give the same results.
+
+Live on the new level (one run, 17:44): **99.1**, first move at 9.4 s, nothing wrong. He came in through the web server, so this run did not
+use the new sign.
+
+## Versions 25 to 27: help for Haiku, company software, and no answer
+
+- **25:** code counts the signs for Haiku in the first line of each case (RARE, without a mark, ORDINARY). With 24 Haiku sometimes chose
+  nothing although two signs or a RARE one were there.
+- **26:** a startup entry or task is an everyday sign when the same program is rolled out on 5 or more machines. Never for script tools.
+- **27:** without an answer from Haiku, "strange shell" or "break-in chain" alone is enough to act (idea and measurement: Yosi's agent).
+
+Offline checks of version 27, with a stand-in for Haiku: 65 unit tests; made-up attacks 100 of 100, 20 of 20, 29 of 30; the 150 attacks
+distorted in four ways 149 each; 26,596 ordinary log lines cause nothing. `mute.py`, Haiku never answers: 86 of 100, 17 of 20, 22 of 30
+(version 26: 82, 17, 14); 3 of the innocent cases are touched, the same as before.
+`noisy.py`, all 150 attacks inside heavy ordinary noise with nothing learned beforehand (run on 26): 143 of 150, 5 healthy machines
+disconnected in all, 4 to 5 of 40 innocent days touched (version 24: 143 to 144, 4 to 5, 4 to 8).
+Real Haiku, one pass, on 26: 19 of 20 and 29 of 30 (version 24: 18 and 28), 3 innocent cases touched. One pass each, so it may be chance.
 
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
@@ -285,6 +302,7 @@ scripts into `private/` (ignored by Git), put the kit and `agent.py` in `private
 | `attacks100.py` | Offline, runs anywhere: 100 made-up attacks and 20 innocent days |
 | `renamed_check.py` | Offline: the recorded attack with all names replaced; needs `renamed.py` from `yossi/range-agent` |
 | `weak.py`, `refuse.py`, `haiku_cases.py` | False alarms on all normal logs; the attack when disconnecting is refused; the real Haiku on made-up cases (**costs a few cents**) |
+| `noisy.py`, `mute.py` | Offline: all made-up attacks inside heavy ordinary noise; the same attacks when Haiku never answers |
 | `env.py`, `check.py` | Read `.env` without printing it; check keys, budget and speed |
 
 Only Roi starts or resets attacks: everyone shares one range.

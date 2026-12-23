@@ -763,6 +763,28 @@ class Test(unittest.TestCase):
         d.decide()
         self.assertEqual(d.done, {})
 
+    def test_an_entry_rolled_out_to_five_machines_is_ordinary(self):
+        def kinds(machines):
+            d = defender({"options": [], "why": ""})
+            d.by_name = {"m%d" % i: "M%d" % i for i in range(9)}
+            d.hosts = {h: {"id": h, "hostname": h.lower(), "role": "workstation"} for h in d.by_name.values()}
+            rows = [dict(startup("m%d" % i), details="C:\\ProgramData\\Contoso\\agent.exe") for i in range(machines)]
+            for r in rows:
+                d.meet(r)
+            for r in rows:
+                d.sysmon(r)
+            d.decide()
+            return {n for k in d.cases.values() for n in k.signs}
+        self.assertIn("startup", kinds(2))
+        self.assertNotIn("startup", kinds(5))
+
+    def test_two_sure_signs_need_no_answer_from_haiku(self):
+        for sign, acts in (("strange shell", True), ("break-in chain", True), ("lsass dump", False)):
+            d = defender(None)
+            d.case("pc-one").add(sign, 3, "")
+            d.decide()
+            self.assertEqual(any(a[0] == "isolate" for a in d.done), acts, sign)
+
     def test_never_more_than_three_machines_at_once(self):
         d = defender({"options": list(range(1, 60)), "why": ""})
         d.by_name = {"m%d" % i: "M%d" % i for i in range(5)}
