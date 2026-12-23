@@ -204,6 +204,29 @@ Haiku. Version 17 beat 17 of 20, version 18 beats 20; no innocent case is touche
 
 Offline the same numbers as version 19, now with 58 unit tests. Not live yet.
 
+## Version 21: not fooled by new ordinary noise
+
+On the new level version 20 scored 30.5 (Yosi's run): it disconnected 29 machines, 28 of them healthy, because `svchost.exe` now goes
+outside on every machine, and the first decision comes before the agent has learned what is normal. Four changes:
+
+- **Who goes where, before judging.** The agent first reads the whole batch and notes which machines use which program and address.
+  A program that goes outside on 5 or more machines is a sign only for an address that fewer than 3 machines contacted.
+- **Windows' own programs wait.** Their outside contacts are at most a weak sign until the normal days are read; then they are judged again.
+- **A sign on many machines stops counting,** whatever it is called (6 machines, 10 after our first action; not during encryption).
+- **A brake:** at most 3 machines disconnected per decision, strongest first; after 5 only with a rare sign.
+
+What was checked, all offline with a stand-in for Haiku:
+
+- Six saved worlds with a copy of this noise, which we made from Yosi's numbers, once as described and once with the attacker's own
+  contacts under `svchost.exe` too. The first machine disconnected was the attacker's in all of them. In the four defended worlds
+  exactly the same machines (1 or 2) were disconnected as without the noise. In two undefended recordings 24 and 25 more followed later,
+  after the attack had spread, about as many as without the noise.
+- Version 20 on three of these worlds: 10 to 14 machines disconnected in the two defended ones.
+- Two worlds with other noise (an updater, PowerShell, new tasks on every machine): same decisions as without noise.
+- The older checks give the same results as version 20.
+
+**Not checked:** the real new level, and the real Haiku.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

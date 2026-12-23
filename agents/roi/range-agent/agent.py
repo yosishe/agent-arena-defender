@@ -48,7 +48,7 @@ WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ti
 COPY_ALL_PASSWORDS = re.compile("1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c", re.I)
 ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 
-EVERYDAY = {"office script", "lsass", "listing"}
+EVERYDAY = {"office script", "lsass", "listing", "windows outside"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
         "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell", "hidden program"}
@@ -166,8 +166,8 @@ def quick_open(req, timeout=60):
 class Case:
     """Everything suspicious about one machine."""
 
-    def __init__(self, host):
-        self.host = host
+    def __init__(self, host, common=()):
+        self.host, self.common = host, common       # common: signs that so many machines show that they mean nothing here
         self.signs = {}                 # name -> (weight, text)
         self.c2 = {}                    # outside address -> newest time seen
         self.domains = set()
@@ -189,6 +189,8 @@ class Case:
 
     def add(self, name, weight, text):
         old = self.signs.get(name)
+        if name in self.common:
+            return False
         if not old or old[0] < weight:
             self.signs[name] = (weight, clean(text, 260))
             return True
@@ -216,6 +218,9 @@ class Defender:
         self.began = ""                 # time of the oldest Sysmon line of the first look
         self.sums = defaultdict(lambda: [0, 0])     # (machine, outside address) -> bytes out, bytes in
         self.uploads = Counter()        # machine -> large uploads to the outside
+        self.common = set()             # signs that many machines show at once: ordinary here, whatever they are
+        self.goers = defaultdict(lambda: defaultdict(set))      # program -> outside address -> machines from which it went there
+        self.later = []                 # outside contacts of Windows' own programs, to be judged once we know what is normal
         self.normal_out = Counter()     # programs that talked to the outside before the attack
         self.reach_all = defaultdict(set)   # host -> inside machines contacted on admin ports, by any program
         self.failed = defaultdict(set)  # address -> accounts with a failed login from there
@@ -236,6 +241,7 @@ class Defender:
         self.last_login = {}            # account -> newest address
         self.logins, self.remote = [], []     # network logins, programs started remotely
         self.usual, self.planted = set(), {}    # startup entries that most machines have; machine -> entries that only a few have
+        self.going = Counter()          # program -> machines on whose page it has an outside connection
         self.hidden = {}                # machine -> outside connections of a program that started long after all others
         self.shares = defaultdict(set)  # inside address -> machines that use its shares
         self.came = defaultdict(set)    # machine -> machines from which programs were started on it
@@ -297,6 +303,7 @@ class Defender:
                 if ip and not inside(ip):
                     if kind == "sysmon":
                         normal[str(r.get("image")).lower()] += 1
+                        self.meet(r)
                     else:
                         self.staff_use[ip].add(r.get("id.orig_h"))
             if kind == "eventlog":
@@ -305,6 +312,9 @@ class Defender:
                 yield
         self.normal_out = normal
         self.learned = True
+        late, self.later = self.later, []
+        for r in late:
+            self.guard(self.sysmon, r)
         log("normal programs that go outside:", dict(self.normal_out.most_common(6)), "| addresses many employees use:",
             sum(len(v) >= 3 for v in self.staff_use.values()), "| accounts:", len(self.old_users), "| services:", len(self.old_services))
 
@@ -333,8 +343,13 @@ class Defender:
         if not hid:
             return None
         if hid not in self.cases:
-            self.cases[hid] = Case(hid)
+            self.cases[hid] = Case(hid, self.common)
         return self.cases[hid]
+
+    def meet(self, r):
+        """Remember who goes outside where, before anything is judged: a program or address that many machines use is ordinary."""
+        if r.get("event_id") == 3 and not inside(r.get("destination_ip", "")):
+            self.goers[str(r.get("image")).lower()][r["destination_ip"]].add(str(r.get("host")).lower())
 
     def sysmon(self, r):
         k = self.case(r.get("host"))
@@ -376,7 +391,16 @@ class Defender:
             browser = img in BROWSERS and not odd(r.get("image"))
             if browser:
                 self.staff_use[ip].add(r.get("source_ip"))
-            normal = browser or self.normal_out.get(str(r.get("image")).lower(), 0) >= 5
+            path = str(r.get("image")).lower()
+            self.meet(r)
+            wide = len(set().union(*self.goers[path].values())) >= 5
+            rare = self.learned and len(self.goers[path][ip]) < 3      # an ordinary program, but only here it goes to this address
+            normal = browser or (wide or self.normal_out.get(path, 0) >= 5) and not (wide and rare)
+            if not browser and not self.learned and img not in SCRIPT and not odd(path):
+                self.later.append(r)                    # every Windows program may go outside; what is normal here we learn in a moment
+                if not normal:
+                    k.add("windows outside", 1, "%s connected to outside address %s port %s" % (img, ip, port))
+                return
             if not normal:
                 k.add("outside", 3 if n >= 3 else 2, "%s (not a browser, user %s) connected to outside address %s port %s, %d times" % (img, user, ip, port, n))
                 k.c2[ip] = r["timestamp"]
@@ -385,7 +409,7 @@ class Defender:
                     k.add("script goes outside", 1, "%s is a script tool, which has no ordinary reason to contact the internet" % img)
                 elif odd(r.get("image")) and str(r.get("image")).lower() != DEFENDER:
                     k.add("unknown program", 2, "%s is a program outside the usual folders" % r.get("image"))
-            elif n >= 5 and not (browser and len(self.staff_use[ip]) >= 3):
+            elif n >= 5 and len(self.staff_use[ip] if browser else self.goers[path][ip]) < 3:
                 k.add("beacon", 2, "%s opened %d connections to the same outside address %s from one process" % (img, n, ip))
                 k.c2[ip] = r["timestamp"]
         elif ev == 22 and img not in BROWSERS and (img in SCRIPT or img in ("svchost.exe", "taskhostw.exe")):
@@ -809,7 +833,8 @@ class Defender:
                         for h, found in there.items():
                             planted[h] += found
                 self.planted = dict(planted)
-                hidden = {}
+                hidden, going = {}, Counter(q for _, p in pages for q in {c.get("process") for c in p.get("network_connections") or []
+                                                                          if c.get("remote_port") and not inside(c.get("remote_addr", ""))})
                 for h, p in pages:                      # Windows counts process numbers up: one far away from all others came much later
                     links = [c for c in p.get("network_connections") or [] if c.get("pid")]
                     pids = {c["pid"] for c in links}
@@ -818,6 +843,7 @@ class Defender:
                     if late:
                         hidden[h] = late
                 self.hidden = hidden if len(hidden) <= 4 else {}
+                self.going = going
             time.sleep(max(0.5, 4 - (time.time() - started)))
 
     def artifacts(self, hid, k):
@@ -866,6 +892,29 @@ class Defender:
         self.model_rest = time.time() + 15              # act on clear cases without it for a while
         return None
 
+    def ordinary(self):
+        """He holds a few machines. A sign on many at once is part of this company's life, whatever it is called: it stops counting."""
+        if self.ransom:
+            return
+        there = Counter(n for k in self.cases.values() for n in k.signs)
+        for n, machines in there.items():
+            if machines >= (10 if self.done else 6) and n not in EVERYDAY:
+                log("ordinary here, on", machines, "machines:", n)
+                self.common.add(n)
+        for k in self.cases.values():
+            for n in self.common & set(k.signs):
+                del k.signs[n]
+
+    def brake(self, pick, table):
+        """Never many machines at once: if we want that, our signs are wrong, not the company."""
+        def strength(i):
+            signs = self.cases[table[i][1][0]].signs
+            return any(w >= 3 and n in RARE for n, (w, _) in signs.items()), sum(w for w, _ in signs.values())
+        cut = sorted((i for i in pick if table[i][0] == "isolate"), key=strength, reverse=True)
+        gone = sum(d[0] == "isolate" for d in self.done)
+        keep = [i for i in cut if gone < 5 or strength(i)[0]][:3]
+        return [i for i in pick if table[i][0] != "isolate" or i in keep]
+
     def decide(self):
         for hid, entries in self.planted.items():
             for a in entries:
@@ -873,11 +922,12 @@ class Defender:
         for hid, links in self.hidden.items():
             for c in links:
                 k = self.case(hid)
-                k.add("hidden program", 3, "process %s, which shows as %s, started long after everything else here and keeps a connection to outside address %s port %s"
+                k.add("hidden program", 3 if self.going[c.get("process")] < 5 else 2, "process %s, which shows as %s, started long after everything else here and keeps a connection to outside address %s port %s"
                       % (c["pid"], c.get("process"), c.get("remote_addr"), c.get("remote_port")))
                 k.pids[c["pid"]] = k.implants[c["pid"]] = str(c.get("process", "")).lower()
                 k.c2.setdefault(c.get("remote_addr"), "")
         self.follow()
+        self.ordinary()
         cases = self.options()
         cases = [(k, o) for k, o in cases if self.refused.get(k.host) != self.signature(k, o)]
         extra = [(u, t) for u, t in self.backdoors.items()
@@ -915,6 +965,7 @@ class Defender:
             for u, t in extra:
                 if ("disable_account", (u,)) not in [table[i] for i in pick]:
                     self.refused[u] = t
+        pick = self.brake(pick, table)
         order = {"isolate": 0, "block_ioc": 1, "sinkhole": 1, "kill_process": 2, "remove_persistence": 3, "disable_account": 4}
         if pick and self.done:
             try:
@@ -1022,6 +1073,8 @@ class Defender:
                 else:
                     kind = "sysmon" if turn % 2 == 0 else others[turn // 2 % len(others)]
                 rows = ahead.submit(self.pull, kind)                # runs while Haiku thinks: the range answers one search at a time
+                for r in new if now == "sysmon" else ():        # first who goes where in the whole batch, then judge
+                    self.guard(self.meet, r)
                 for r in new:
                     self.guard(read[now], r)
                 if n % 6 == 0:                                      # encrypted, whatever the files are called

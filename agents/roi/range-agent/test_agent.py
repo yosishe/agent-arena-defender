@@ -708,6 +708,42 @@ class Test(unittest.TestCase):
         k.entries.add("upd")
         self.assertEqual(d.artifacts("PC1", k), [("his", "Upd")])
 
+    def test_an_ordinary_program_on_many_machines_is_no_sign_but_its_rare_address_is(self):
+        svc = lambda i, ip: dict(out("m%d" % i, "C:\\Windows\\System32\\svchost.exe"), destination_ip=ip)
+        d = defender(None)
+        d.learned = False
+        d.by_name = {"m%d" % i: "M%d" % i for i in range(20)}
+        d.hosts = {h: {"id": h, "hostname": h.lower(), "role": "workstation"} for h in d.by_name.values()}
+        lines = [svc(i, "203.0.113.%d" % a) for a in (5, 6) for i in range(20)] + [svc(3, "198.51.100.9")]
+        for see in (d.meet, d.sysmon):                  # as in run(): first who goes where, then judge
+            for r in lines:
+                see(r)
+        self.assertFalse([k for k in d.cases.values() if k.signs])
+        d.learned, late = True, d.later
+        for r in late:
+            d.sysmon(r)
+        self.assertEqual([h for h, k in d.cases.items() if "outside" in k.signs], ["M3"])
+
+    def test_a_sign_on_many_machines_stops_counting(self):
+        d = defender({"options": list(range(1, 60)), "why": ""})
+        d.by_name = {"m%d" % i: "M%d" % i for i in range(9)}
+        d.hosts = {h: {"id": h, "hostname": h.lower(), "role": "workstation"} for h in d.by_name.values()}
+        for h in d.by_name:
+            d.case(h).add("task", 2, "")
+            d.case(h).add("outside", 2, "")
+        d.decide()
+        self.assertEqual(d.done, {})
+
+    def test_never_more_than_three_machines_at_once(self):
+        d = defender({"options": list(range(1, 60)), "why": ""})
+        d.by_name = {"m%d" % i: "M%d" % i for i in range(5)}
+        d.hosts = {h: {"id": h, "hostname": h.lower(), "role": "workstation"} for h in d.by_name.values()}
+        for h in d.by_name:
+            d.case(h).add("startup", 2, "")
+            d.case(h).add("outside", 2, "")
+        d.decide()
+        self.assertEqual(sum(a[0] == "isolate" for a in d.done), 3)
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):
