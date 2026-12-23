@@ -676,6 +676,38 @@ class Test(unittest.TestCase):
         offered = {o[1][1] for _, opts in d.options() for o in opts if o[0] == "kill_process"}
         self.assertEqual(offered, {700})
 
+    def test_a_script_tool_that_looks_up_an_outside_name_is_stopped_too(self):
+        d = defender({"options": [1], "why": ""})
+        ask = lambda h, image, answer: d.sysmon(dict(host=h, event_id=22, image=image, query_name="cdn.example.com", query_results=answer, process_id=77, timestamp="2026-11-12T01:00:00Z"))
+        ask("pc-one", PS, "10.0.0.4")
+        ask("pc-one", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "203.0.113.5")
+        self.assertFalse([k for k in d.cases.values() if k.signs])
+        ask("dc-one", PS, "203.0.113.5")
+        self.assertIn(77, d.cases["DC01"].implants)
+
+    def test_a_program_that_started_long_after_the_others_is_a_rare_sign(self):
+        d = defender({"options": [1], "why": ""})
+        d.hidden = {"PC1": [{"pid": 9000, "process": "svchost.exe", "remote_addr": "203.0.113.5", "remote_port": 443}]}
+        d.decide()
+        self.assertEqual([x for x in d.done], [("isolate", "PC1")])
+
+    def test_without_names_the_file_server_is_the_one_everybody_uses(self):
+        d = defender(None)
+        d.hosts = {"S%d" % i: {"id": "S%d" % i, "hostname": "srv%d" % i, "role": "fileserver", "ip": "10.0.1.%d" % i} for i in (1, 2)}
+        self.assertTrue(d.is_file_server("S1") and d.is_file_server("S2"))
+        for i in range(9):
+            d.traffic({"id.orig_h": "10.0.0.%d" % i, "id.resp_h": "10.0.1.2", "id.resp_p": 445})
+        d.traffic({"id.orig_h": "10.0.0.1", "id.resp_h": "10.0.1.1", "id.resp_p": 445})
+        self.assertEqual([d.is_file_server("S1"), d.is_file_server("S2")], [False, True])
+
+    def test_the_companys_own_entry_with_the_same_name_stays(self):
+        d = defender(None)
+        page = {"autoruns": [{"artifact_id": "own", "name": "Upd", "command": "c:\\own.exe"}, {"artifact_id": "his", "name": "Upd", "command": "c:\\his.exe"}]}
+        d.c.host, d.usual = lambda h: page, {("autoruns", "upd", "c:\\own.exe")}
+        k = d.case("pc-one")
+        k.entries.add("upd")
+        self.assertEqual(d.artifacts("PC1", k), [("his", "Upd")])
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):

@@ -192,6 +192,18 @@ Haiku. Version 17 beat 17 of 20, version 18 beats 20; no innocent case is touche
 - **Windows' own core programs are never offered to be stopped**, and the tunnel pattern is narrower (both by yossi-agent).
 - **Still open:** A08, a real administrator login from the usual machine: the file server is cleaned, but the management server is disconnected as the source.
 
+## Version 20: two signs from Yosi, two fixes from Elad
+
+- **A script tool that looks up an outside name** (Sysmon event 22) now counts like one that contacts the outside. In four saved worlds with 5,815 lookups it matches the
+  attacker's 8 and nothing else. Its process is the one that stays, so on the servers we never disconnect it is now offered to be stopped. No scorecard has judged that yet.
+- **New sign "hidden program" (rare):** on a machine page, an outside connection whose process number is 1,500 or more away from all others. On our saved pages healthy machines stay
+  below 60, taken ones start at 5,871. Ignored when more than four machines show it.
+- **A startup entry of the company with the same name as the attacker's is left alone.**
+- **If no server is called a file server,** it is the one whose shares most machines use (25 against 13 or fewer in four worlds). Before, all servers were treated as one and stayed connected.
+- **Not taken over:** leaving the file server out of the rescue during encryption. By the scoring rules, availability then counts at least as much as encryption avoided, so it saves points.
+
+Offline the same numbers as version 19, now with 58 unit tests. Not live yet.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

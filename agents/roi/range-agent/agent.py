@@ -51,7 +51,7 @@ ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 EVERYDAY = {"office script", "lsass", "listing"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
-        "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell"}
+        "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell", "hidden program"}
 
 SYSTEM = """You are the only defender of a simulated company network. An attacker may be inside right now and moves every few seconds.
 Code has read the logs and grouped suspicious behaviour into one case per machine. Under each case are numbered options.
@@ -236,6 +236,8 @@ class Defender:
         self.last_login = {}            # account -> newest address
         self.logins, self.remote = [], []     # network logins, programs started remotely
         self.usual, self.planted = set(), {}    # startup entries that most machines have; machine -> entries that only a few have
+        self.hidden = {}                # machine -> outside connections of a program that started long after all others
+        self.shares = defaultdict(set)  # inside address -> machines that use its shares
         self.came = defaultdict(set)    # machine -> machines from which programs were started on it
         self.rescue_no = None           # encrypted machines for which Haiku said no to the rescue
         self.tries = Counter()          # outside address -> failed logins
@@ -345,6 +347,12 @@ class Defender:
             k.pids[pid] = img
         if ev == 22:
             self.tunnel(k, str(r.get("query_name", "")).lower().strip("."), img, pid)
+            found = [a for a in re.findall(r"\d+\.\d+\.\d+\.\d+", str(r.get("query_results", ""))) if not inside(a)]
+            if img in SCRIPT and found:             # the process that asks is the one that stays, so it has to be stopped too
+                k.add("script goes outside", 2, "%s, a script tool, looked up the outside name %s" % (img, r.get("query_name")))
+                k.pids[pid] = k.implants[pid] = img
+                for a in found:
+                    k.c2.setdefault(a, r.get("timestamp", ""))
         if ev == 3:
             ip, port = r.get("destination_ip", ""), r.get("destination_port")
             if inside(ip):
@@ -659,6 +667,8 @@ class Defender:
     def traffic(self, r):
         """Far more going out than coming in: stolen data or remote control, whatever the address is called."""
         ip, sent, got = r.get("id.resp_h"), r.get("orig_bytes") or 0, r.get("resp_bytes") or 0
+        if r.get("id.resp_p") == 445:
+            self.shares[ip].add(r.get("id.orig_h"))
         if not ip or inside(ip):
             return
         both = self.sums[(r.get("id.orig_h"), ip)]
@@ -697,10 +707,16 @@ class Defender:
 
     def is_file_server(self, hid):
         """Everyone's files are there, so disconnecting it stops the company. The other servers can be disconnected for free,
-        but all of them may carry the role 'fileserver': go by the name, and by the role only if no machine has such a name."""
-        def named(h):
-            return bool(re.search(r"file|(^|[^a-z])fs($|[^a-z])", ("%s %s" % (h.get("id"), h.get("hostname"))).lower()))
-        return named(self.hosts[hid]) or "file" in str(self.hosts[hid].get("role", "")).lower() and not any(map(named, list(self.hosts.values())))
+        but all of them may carry the role 'fileserver': go by the name. If no machine has such a name, it is the one whose shares
+        most machines use, and as long as we have not seen that, each of them could be it."""
+        if any(map(self.named, list(self.hosts.values()))):
+            return self.named(self.hosts[hid])
+        role = {h: len(self.shares[x.get("ip")]) for h, x in list(self.hosts.items()) if "file" in str(x.get("role", "")).lower()}
+        return hid in role and (max(role.values()) < 5 or role[hid] == max(role.values()))
+
+    @staticmethod
+    def named(h):
+        return bool(re.search(r"file|(^|[^a-z])fs($|[^a-z])", ("%s %s" % (h.get("id"), h.get("hostname"))).lower()))
 
     def options(self):
         """[(case text, [(action, args, text)])]. Only things that make sense and are not done yet."""
@@ -793,6 +809,15 @@ class Defender:
                         for h, found in there.items():
                             planted[h] += found
                 self.planted = dict(planted)
+                hidden = {}
+                for h, p in pages:                      # Windows counts process numbers up: one far away from all others came much later
+                    links = [c for c in p.get("network_connections") or [] if c.get("pid")]
+                    pids = {c["pid"] for c in links}
+                    late = [c for c in links if c.get("remote_port") and not inside(c.get("remote_addr", "")) and len(pids) > 4
+                            and min(abs(c["pid"] - x) for x in pids if x != c["pid"]) >= 1500]
+                    if late:
+                        hidden[h] = late
+                self.hidden = hidden if len(hidden) <= 4 else {}
             time.sleep(max(0.5, 4 - (time.time() - started)))
 
     def artifacts(self, hid, k):
@@ -806,7 +831,8 @@ class Defender:
         found = []
         for kind in ("autoruns", "scheduled_tasks", "services"):
             for a in page.get(kind) or []:
-                if isinstance(a, dict) and str(a.get("name", "")).strip("\\").lower() in k.entries:
+                name = str(a.get("name", "")).strip("\\").lower() if isinstance(a, dict) else ""
+                if name in k.entries and (kind, name, str(a.get("command") or a.get("path")).lower()) not in self.usual:
                     found.append((a.get("artifact_id"), a.get("name")))
         return found + [x for x in odd_ones if x not in found]
 
@@ -844,6 +870,13 @@ class Defender:
         for hid, entries in self.planted.items():
             for a in entries:
                 self.case(hid).add("planted entry", 3, "%s '%s' starts %s by itself here; the other machines do not have it" % (a.get("type"), a.get("name"), a.get("command") or a.get("path")))
+        for hid, links in self.hidden.items():
+            for c in links:
+                k = self.case(hid)
+                k.add("hidden program", 3, "process %s, which shows as %s, started long after everything else here and keeps a connection to outside address %s port %s"
+                      % (c["pid"], c.get("process"), c.get("remote_addr"), c.get("remote_port")))
+                k.pids[c["pid"]] = k.implants[c["pid"]] = str(c.get("process", "")).lower()
+                k.c2.setdefault(c.get("remote_addr"), "")
         self.follow()
         cases = self.options()
         cases = [(k, o) for k, o in cases if self.refused.get(k.host) != self.signature(k, o)]
@@ -973,6 +1006,9 @@ class Defender:
                 log("waiting for the range:", repr(e)[:160])
                 time.sleep(1)
         threading.Thread(target=self.watch_end, daemon=True).start()
+        if not any(map(self.named, self.hosts.values())):       # which server holds everyone's files? Their traffic tells
+            for r in self.guard(self.pull, "network"):
+                self.guard(self.traffic, r)
         while not self.over and (iterations == 0 or n < iterations):
             n += 1
             started = time.time()
