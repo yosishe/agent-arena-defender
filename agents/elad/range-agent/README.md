@@ -67,6 +67,12 @@ After the first look at the logs, every connected machine's page is read again a
 - **Cost of the change:** an attacker using only real admin accounts and tools from a quiet machine is now missed.
 - Remote PowerShell and DCOM moves are caught when the login record is there; without one they are not.
 
+## Everyday tasks (after the live runs of `4d1424f`)
+
+- A task or startup entry is ordinary when an installed program runs it and its arguments point nowhere suspect (writable folder, network share, web address, encoded or hidden script).
+- Haiku's count of evidence kinds leaves out signs of weight 0, and a link to other cases that shares only a user name.
+- **`offline`**, real Haiku: 86/100, 17/30, 12/20; no wrong action on 40 made-up harmless days; the two machines wrongly cut off live: 8 of 8 before, 0 of 8 after (rebuilt cases). Not run live.
+
 ## Exploration mode (`explore.py`)
 
 Watches an attack without stopping it, to study the later stages. It uses the same detectors and Haiku questions as `agent.py`, and its client wrapper refuses every action call. `agent.py` is unchanged.

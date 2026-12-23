@@ -279,6 +279,20 @@ def bare(command, image):
     return words in ("", full, short, short.rsplit(".", 1)[0])
 
 
+SUSPECT_ARGS = re.compile(
+    r"\\(programdata|appdata|temp|users\\public|perflogs|sysvol)\\|(^|\s)\\\\|https?:|\s-(e|ec|enc|encodedcommand)\s|"
+    r"\biex\b|downloadstring|frombase64|-w(indowstyle)?\s+hidden|javascript:|vbscript:", re.I)
+
+
+def everyday_task(command):
+    """An installed program doing ordinary work: it lives where only admins write and its arguments point nowhere suspect."""
+    cmd = str(command or "").strip().strip('"').strip()
+    if not cmd or SUSPECT_ARGS.search(cmd.replace("/", "\\")):
+        return False
+    program = cmd.split()[0]
+    return "\\" not in program or not odd(cmd)
+
+
 def seconds(stamp):
     try:
         return float(calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S")))
@@ -1050,7 +1064,7 @@ class Defender:
         noisy_conns = sum(bool(conns) for _hid, (_e, conns) in changes) >= PAGE_NOISY_FLEET
         for hid, (entries, conns) in changes:
             for key, item in entries.items():
-                if spread[key] >= PAGE_COMPANY_WIDE or noisy_entries or not odd(item["raw_cmd"].strip('" ')):
+                if spread[key] >= PAGE_COMPANY_WIDE or noisy_entries or everyday_task(item["raw_cmd"]):
                     continue
                 k = self.case(hid)
                 k.add("page_new_persist", 1, "persist", "%s entry %s appeared during the run: %s" % (item["kind"], item["name"], item["raw_cmd"]))
@@ -1874,7 +1888,7 @@ class Defender:
                 if not is_sys or susp_cmd or (self.baseline.peer_pages.get(role) and not peer_known):
                     dst_k.add(
                         "task",
-                        0 if base(tcmd.strip('" ')) in SCRIPT and not odd(tcmd.strip('" ')) else 2,
+                        0 if everyday_task(tcmd) else 2,
                         "persist",
                         "%s created scheduled task %s -> %s" % (subj or "SYSTEM", tname, tcmd),
                         ts_s,
@@ -2526,7 +2540,12 @@ class Defender:
     def format_case_prompt(self, k, opts):
         h = self.hosts[k.host]
         active = k.active_signs(self.baseline)
-        buckets = sorted({v[1] for v in active.values()})
+        context = {
+            n for n, v in active.items()
+            # a link that shares only a user name says nothing about this machine; a shared address or program does
+            if v[0] <= 0 or (n == "campaign_link" and "campaign C2" not in v[2] and "rare binary" not in v[2])
+        }
+        buckets = sorted({v[1] for n, v in active.items() if n not in context})
         done = ", ".join(" ".join(map(str, d)) for d in sorted(self.done)) or "nothing"
         lines = ["Already done: %s" % clean(done, 400)]
         camp = self.campaign.header()
@@ -2538,15 +2557,16 @@ class Defender:
                 k.host,
                 clean(h.get("hostname"), 40),
                 self.role_of(k.host),
-                len(active),
+                len(active) - len(context),
                 len(buckets),
                 ",".join(buckets),
-                sum(v[0] for v in active.values()),
+                sum(v[0] for n, v in active.items() if n not in context),
             )
         )
         lines.append("<log_data>")
         for name, (w, b, txt, _ts, _feat) in sorted(active.items(), key=lambda x: (-x[1][0], x[0])):
-            lines.append("- [%s w=%d] %s: %s" % (b, w, name, clean(txt, 220)))
+            tag = "context only, not evidence" if name in context else "%s w=%d" % (b, w)
+            lines.append("- [%s] %s: %s" % (tag, name, clean(txt, 220)))
         lines.append("</log_data>")
         lines.append("Options:")
         for idx, (_a, _args, label) in enumerate(opts, 1):

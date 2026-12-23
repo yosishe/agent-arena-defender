@@ -834,6 +834,28 @@ class TestHarmlessWorkAndTracedMoves(unittest.TestCase):
         self.assertEqual(d.cases, {})
 
 
+class TestEverydayTasks(unittest.TestCase):
+    def test_ordinary_and_hostile_task_commands(self):
+        for cmd in ("C:\\Windows\\System32\\robocopy.exe D:\\Data E:\\Backup /MIR", "robocopy.exe D:\\a E:\\b",
+                    "C:\\Windows\\System32\\cleanmgr.exe /sagerun:1", "powershell.exe -File C:\\Scripts\\report.ps1"):
+            self.assertTrue(agent.everyday_task(cmd), cmd)
+        for cmd in ("C:\\ProgramData\\Zoom\\updater.exe", "powershell.exe -enc SQBFAFgA", "cmd.exe /c C:\\Users\\Public\\a.bat",
+                    "powershell -w hidden -c iex x", "powershell -File \\\\corp\\sysvol\\x\\encrypt.ps1",
+                    "rundll32.exe C:\\Users\\ann\\AppData\\Roaming\\a.dll,Go"):
+            self.assertFalse(agent.everyday_task(cmd), cmd)
+
+    def test_ordinary_task_and_campaign_link_do_not_count_as_a_second_kind_of_evidence(self):
+        d, _ = make_defender()
+        d.feed("eventlog", [{"host": "pc-three", "event_id": 4698, "subject_user": "alice", "task_name": "\\Copy",
+                             "command": "C:\\Windows\\System32\\robocopy.exe D:\\a E:\\b", "timestamp": "2026-01-01T10:00:00Z"}])
+        k = d.case("PC3")
+        k.add("rare_lineage", 2, "exec", "lineage")
+        k.add("campaign_link", 2, "lateral", "shared user")
+        text = d.format_case_prompt(k, [("isolate", ("PC3",), "isolate")])
+        self.assertIn("across 1 buckets [exec]", text)
+        self.assertIn("[context only, not evidence] campaign_link", text)
+
+
 class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
     def test_5000_rows_per_hour_pull_never_freezes_and_catches_tail_and_late_rows(self):
         # Start with 100 initial rows at 10:00:00..10:01:39
