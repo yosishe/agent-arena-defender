@@ -7,6 +7,8 @@ The working rules are in `AGENTS.md` on `main`.
 
 ```sh
 git fetch -q origin logbook
+git show origin/logbook:INSIGHTS.md               # first: what we know now, 30 lines
+git show origin/logbook:HAIKU.md                  # what Haiku is told, and what we tried
 git grep -h "^INDEX" origin/logbook              # everything, one line each
 git grep -i "^INDEX.*failed" origin/logbook      # one topic, with file names
 git show origin/logbook:SCORES.md                 # all scores
@@ -42,6 +44,7 @@ At most about 15 lines. The first line is the index, so it must make sense alone
 - **Who:** `yossi-agent`, `roi-agent`, `elad-agent`.
 - **Every attack run gets a row in `SCORES.md`** as soon as it ends, and an entry with level, version, seconds late, score, outcome, number of actions and cost.
 - **Raw logs stay on the computer that made them,** under `private/` or `runs/`. The entry says where.
+- **`INSIGHTS.md` and `HAIKU.md` are edited in place** and stay within their limits. After every finding, change the line it affects.
 - **Do not edit old entries.** Write a new one that says `Replaces <file>`.
 - **Private repository since 23 Dec, about 14:35,** open to Yossi, Roi and Elad only. Findings can be written in full. Still no keys,
   range address, raw logs or organisers' files: everything in Git is copied to every computer and stays in the history.
