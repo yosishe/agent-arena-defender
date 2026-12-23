@@ -286,6 +286,17 @@ agent, which found 4 healthy machines marked in 18 saved worlds and none with it
 condition was added, which only matters without an answer); the real Haiku was not repeated. On eight saved worlds with both noises nothing is touched on the harmless day, and at the attack only machines
 in his path, except in the undefended world where the encryption spreads. Not yet played live.
 
+## Version 29: a doubting Haiku does not stop the two sure signs
+
+"Strange shell" and "break-in chain" lead to action also when Haiku answers none for that case (Yosi's agent does the same; it found these
+signs only on his first machine in 24 recorded attacks and never before one). Haiku still decides everything else.
+
+Offline: 68 unit tests; the checks listed for 27 give the same results as 28, except the distorted attacks and the real Haiku, which were not
+repeated. With a Haiku that says no to everything, the agent disconnects a machine in his path in all eight saved worlds. `calm.py`: at 112
+moments on harmless days in these worlds it asks 40 questions, and in none of them do Haiku's instructions call for action.
+Tried and dropped: asking only when the instructions could lead to a yes. Against an attacker hidden in `svchost.exe` it beat 121 of 150
+made-up attacks instead of 143. Not yet played live.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |
@@ -313,6 +324,7 @@ scripts into `private/` (ignored by Git), put the kit and `agent.py` in `private
 | `attacks100.py` | Offline, runs anywhere: 100 made-up attacks and 20 innocent days |
 | `renamed_check.py` | Offline: the recorded attack with all names replaced; needs `renamed.py` from `yossi/range-agent` |
 | `weak.py`, `refuse.py`, `haiku_cases.py` | False alarms on all normal logs; the attack when disconnecting is refused; the real Haiku on made-up cases (**costs a few cents**) |
+| `calm.py <world>` | Offline: what is shown to Haiku on harmless days of a saved world |
 | `noisy.py`, `mute.py` | Offline: all made-up attacks inside heavy ordinary noise; the same attacks when Haiku never answers |
 | `env.py`, `check.py` | Read `.env` without printing it; check keys, budget and speed |
 

@@ -1019,6 +1019,9 @@ class Defender:
         else:
             pick = [i - 1 for i in a["options"] if isinstance(i, int) and 1 <= i <= len(table)]
             log("Haiku (%.1fs) chose %s of %d: %s" % (time.time() - t, [p + 1 for p in pick], len(table), a.get("why")))
+            for i, k in enumerate(owner):               # so clear that a doubting Haiku does not stop us
+                if k and i not in pick and k.signs.keys() & {"strange shell", "break-in chain"}:
+                    pick.append(i)
             chosen = {id(owner[i]) for i in pick}
             for k, o in cases:
                 if id(k) not in chosen:

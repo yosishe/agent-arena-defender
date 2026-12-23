@@ -778,6 +778,13 @@ class Test(unittest.TestCase):
         self.assertIn("startup", kinds(2))
         self.assertNotIn("startup", kinds(5))
 
+    def test_a_doubting_haiku_does_not_stop_the_two_sure_signs(self):
+        for sign, acts in (("strange shell", True), ("break-in chain", True), ("lsass dump", False)):
+            d = defender({"options": [], "why": "not sure"})
+            d.case("pc-one").add(sign, 3, "")
+            d.decide()
+            self.assertEqual(any(a[0] == "isolate" for a in d.done), acts, sign)
+
     def test_ordinary_signs_do_not_add_up_without_haiku(self):
         for signs, acts in (((("lsass", 1), ("office script", 1), ("task", 2)), False), ((("startup", 2), ("outside", 2)), True)):
             d = defender(None)
