@@ -17,9 +17,14 @@ This table is edited in place. The reasons go in a logbook entry.
 | 10 | 15:06 | very_hard | at once | 8 with trace-back (`d05483c`) | 92.7 | evicted at tick 1, 1 of 1 right, 2 credentials stolen | score card |
 | 11 | 15:08 | very_hard | at once | 9 (`467cd48`) | 92.8 | evicted at tick 1, 1 of 1 right, 2 credentials stolen | score card |
 | 12 | 15:09 | very_hard | 25 s late | 9 (`467cd48`) | 74.0 | evicted from 2 machines, 4 of 4 right, credentials cost 22 points | score card |
+| 13 | 15:10 | very_hard | at once | 9 (`467cd48`) | 96.7 | evicted at tick 1, 1 of 1 right, no credentials stolen | score card |
+| 14 | 15:11 | very_hard | 12 s late | 9 (`467cd48`) | 92.9 | evicted at tick 1, 1 of 1 right, 2 credentials stolen | score card |
+| 15 | 15:12 | very_hard | 25 s late | 9 (`467cd48`) | 77.9 | evicted from 2 machines, 4 of 4 right, credentials cost 18 points | score card |
+| 16 | 15:13 | very_hard | 40 s late | 9 (`467cd48`) | 74.7 | evicted from 5 machines, 5 of 5 right, credentials cost 12 points | score card |
+| 17 | 15:15 | very_hard | at once | 10 | 97.8 | evicted at tick 0, first action at 5.8 s, no credentials stolen | score card |
 
 **Complete:** Roi's side has no other runs. One reset at about 13:52 failed with a server error, so no attack started. The level is the
-one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50. Runs 13 to 16 are going now.
+one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50.
 
 **Read with care:** each run is a new random world and one try, so a small difference between two rows means little.
 No run on `extreme` or `stinger` yet.
