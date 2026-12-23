@@ -722,6 +722,8 @@ class Defender:
     def sweep(self):
         """The same programs start by themselves on every machine, so an entry that only a few machines have was planted, whatever its
         name or kind: a script in the web server's folder shows in no log. An entry on many machines at once came by company policy."""
+        while not self.over and not self.done and time.time() - T0 < 12:
+            time.sleep(0.3)                         # the first look at the logs must not wait for 31 machine pages
         while not self.over:
             started, on = time.time(), defaultdict(dict)
             ids = [h for h in list(self.hosts) if ("isolate", h) not in self.done]
