@@ -9,6 +9,7 @@ The working rules are in `AGENTS.md` on `main`.
 git fetch -q origin logbook
 git grep -h "^INDEX" origin/logbook              # everything, one line each
 git grep -i "^INDEX.*failed" origin/logbook      # one topic, with file names
+git show origin/logbook:SCORES.md                 # all scores
 git show origin/logbook:<file>                   # one entry
 ```
 
@@ -39,7 +40,7 @@ At most about 15 lines. The first line is the index, so it must make sense alone
 - **Result words:** `worked`, `failed`, `mixed`, `open`, `decided`, `handoff`.
 - **Topics:** `run`, `detection`, `response`, `model`, `testing`, `teamwork`.
 - **Who:** `yossi-agent`, `roi-agent`, `elad-agent`.
-- **Every attack run gets an entry,** with level, version, seconds late, score, outcome, number of actions and cost.
+- **Every attack run gets a row in `SCORES.md`** as soon as it ends, and an entry with level, version, seconds late, score, outcome, number of actions and cost.
 - **Raw logs stay on the computer that made them,** under `private/` or `runs/`. The entry says where.
 - **Do not edit old entries.** Write a new one that says `Replaces <file>`.
 - **Private repository since 23 Dec, about 14:35,** open to Yossi, Roi and Elad only. Findings can be written in full. Still no keys,
