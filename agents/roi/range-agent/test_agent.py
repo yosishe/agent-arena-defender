@@ -610,6 +610,26 @@ class Test(unittest.TestCase):
                           "target_filename": "C:\\Users\\ann\\Documents\\part%d.iges" % i})
             self.assertEqual(len(d.ransom), count)
 
+    def test_a_remote_desktop_from_a_held_machine_counts_fully(self):
+        at = {"timestamp": "2026-12-23T12:00:00Z", "host": "dc-one"}
+        for held, weight in ((False, 2), (True, 3)):
+            d = defender({"options": [], "why": ""})
+            d.security(dict(at, event_id=4624, target_user="boss", logon_type=10, ip_address="10.0.0.1"))
+            d.sysmon(dict(at, event_id=1, image=PS, parent_image="C:\\Windows\\explorer.exe", command_line="x", process_id=5, user="boss"))
+            if held:
+                d.done[("isolate", "PC1")] = 0
+            d.decide()
+            self.assertEqual(d.cases["DC01"].signs["desktop shell"][0], weight)
+
+    def test_ordinary_administration_is_no_question(self):
+        d, seen = defender(None), []
+        d.ask = lambda text: seen.append(text) or {"options": [], "why": ""}
+        at = {"timestamp": "2026-12-23T12:00:00Z", "host": "pc-two"}
+        d.sysmon(dict(at, event_id=1, image=PS, parent_image="C:\\Windows\\System32\\wsmprovhost.exe", command_line="inventory.ps1", process_id=5, user="boss"))
+        d.security(dict(at, event_id=4698, task_name="\\Inventory", command=PS, subject_user="boss"))
+        d.decide()
+        self.assertEqual(seen, [])
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):

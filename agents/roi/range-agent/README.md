@@ -155,6 +155,14 @@ Haiku: version 13 beat 11, version 14 beat 16, version 15 beats 22. Left open: a
 - **A command window right after a remote desktop login** by the same account is a new sign (T1021.001): the attacker sits at the keyboard.
 - **Faster start:** the page check of all machines waits for the first look at the logs. In version 15 it delayed that look to 4 to 7 seconds.
 
+## Version 17: against an attacker who reacts
+
+`smart_attacker.py` is a closed loop: the attacker sees which of his footholds died and picks the next move by one of 7 strategies, with or without a head
+start, and with a way in that shows in a log or not. 840 worlds, offline, with a stand-in for Haiku: version 15 threw him out in 737, version 17 in 838.
+
+- **The gap it showed:** a remote desktop on the domain controller, opened with a real administrator's login from a machine we already knew was taken.
+  A command window after such a login now counts fully.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

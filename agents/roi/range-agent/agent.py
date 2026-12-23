@@ -50,7 +50,7 @@ ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
 EVERYDAY = {"office script", "lsass", "listing"}
 # Signs that ordinary work hardly ever causes, when they have weight 3. None of them shows in our normal logs.
 RARE = {"strange shell", "remote start", "password copy", "password theft", "group policy", "lsass dump", "injection", "dns tunnel", "source of attack",
-        "encryption", "false name", "weak tickets", "planted entry", "outside login"}
+        "encryption", "false name", "weak tickets", "planted entry", "outside login", "desktop shell"}
 
 SYSTEM = """You are the only defender of a simulated company network. An attacker may be inside right now and moves every few seconds.
 Code has read the logs and grouped suspicious behaviour into one case per machine. Under each case are numbered options.
@@ -180,7 +180,7 @@ class Case:
         self.users = set()
         self.isolated = False
         self.seen = {}                  # pid -> when we first saw it start
-        self.desktops = {}              # account -> its last remote desktop login here
+        self.desktops = {}              # account -> when it last logged in here by remote desktop, and from which machine
         self.shells = {}                # pid -> (account, program, start) of command windows opened by hand
         self.remote_at = 0              # when we last saw a program started remotely
 
@@ -550,13 +550,14 @@ class Defender:
         holds, or, while the login behind it is unknown, when he holds any other machine. The way back counts when the target shows more."""
         def more(k):
             return [n for n, (w, _) in k.signs.items() if w >= 2 and n not in ("remote start", "source of attack")]
-        for k in self.cases.values():
-            for pid, (user, img, t) in list(k.shells.items()):
-                if 0 <= t - k.desktops.get(user, 0) <= 60:
-                    k.add("desktop shell", 2, "%s opened %s just after a remote desktop login" % (user, img))
-                    k.pids[pid] = k.implants[pid] = img
         sure = {h for h, k in self.cases.items() if len(more(k)) >= 2 and not self.routine(k)}
         held = {d[1] for d in self.done if d[0] in ("isolate", "kill_process")} | sure
+        for k in self.cases.values():
+            for pid, (user, img, t) in list(k.shells.items()):
+                at, source = k.desktops.get(user, (0, None))
+                if 0 <= t - at <= 60:
+                    k.add("desktop shell", 3 if source in held else 2, "%s opened %s just after a remote desktop login from %s" % (user, img, source or "elsewhere"))
+                    k.pids[pid] = k.implants[pid] = img
         for k in list(self.cases.values()):
             if "remote start" in k.signs:
                 came = self.came[k.host]
@@ -585,7 +586,7 @@ class Defender:
         if k is None:
             return
         if ev == 4624 and r.get("logon_type") == 10:
-            k.desktops[r.get("target_user")] = self.when(r)
+            k.desktops[r.get("target_user")] = self.when(r), self.by_ip.get(r.get("ip_address"))
         if ev == 4720:
             u = r.get("target_user", "")
             self.backdoors[u] = "%s was created by %s on %s" % (u, r.get("subject_user"), r.get("host"))
