@@ -8,7 +8,7 @@ so a field where something new appears all the time (a web visitor, a message id
 import ipaddress
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 TIME = re.compile(r"^\[?\d{2,4}[-/]\w{2,3}[-/]\d{2,4}[T: ]")
@@ -224,6 +224,9 @@ class Reader:
             for x in day:
                 for w in x["who"]:
                     meets[w].update((d, o) for o in x["who"] if o != w)
+        # An outside address that three employees or more use on most ordinary days is the office's own, or a service everyone uses
+        self.shared = {w[1] for w, m in meets.items() if w[0] == "address"
+                       and 2 * sum(c >= 3 for c in Counter(d for d, o in m if o[0] == "account").values()) > n}
         typical = {k: sorted(len(m) for w, m in meets.items() if w[0] == k) for k in {w[0] for w in meets}}
         self.busy = {w: len(m) / max(6 * n, typical[w[0]][len(typical[w[0]]) // 2]) for w, m in meets.items()}
         scores = []                                # how surprising ordinary days are, each judged by the others

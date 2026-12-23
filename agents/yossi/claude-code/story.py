@@ -239,7 +239,7 @@ class StoryAgent:
         self.notes.append({"asked": when, "tick": now, **answer})
         for order in answer.get("orders", [])[:self.o["max_orders"]]:
             action, target = order.get("action"), str(order.get("target", "")).strip().lower()
-            if action not in self.card["actions"] or (action, target) in self.done or target in self.o["never_touch"] or order.get("sure", 0) < 20:
+            if action not in self.card["actions"] or (action, target) in self.done or target in self.o["never_touch"] or target in self.reader.shared or order.get("sure", 0) < 20:
                 continue
             kinds = self.card["actions"][action][0].split(" or ")
             if not any(target in targets[k] for k in kinds):        # not in the evidence it was shown: a wall, not a request
