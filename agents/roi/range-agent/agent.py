@@ -442,7 +442,7 @@ class Defender:
             if not keystone and not plan_b:
                 opts.append(("isolate", (hid,), "disconnect this machine from the network (ends the attacker's hold here, small cost)"))
             else:
-                for pid, img in (dict(k.pids, **k.implants) if plan_b or not k.implants else k.implants).items():
+                for pid, img in ({**k.pids, **k.implants} if plan_b or not k.implants else k.implants).items():
                     if pid and img not in OFFICE:
                         opts.append(("kill_process", (hid, pid), "stop %s, process %s" % (img, pid)))
                 for art, name in self.artifacts(hid, k):
@@ -566,7 +566,7 @@ class Defender:
             code = re.search(r"HTTP (\d+)", repr(e))
             final = bool(code) and code.group(1) in ("400", "401", "403", "404", "405", "409", "422")
             log("action failed", name, args, "for good" if final else "try %d" % self.failures[key], repr(e)[:160])
-            if final or self.failures[key] >= 6:
+            if final:
                 self.rejected.add(key)
             elif self.failures[key] % 3:                # a hiccup: twice more now, and again next round
                 time.sleep(0.5)

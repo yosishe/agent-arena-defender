@@ -163,12 +163,12 @@ class Test(unittest.TestCase):
         self.assertEqual((len(d.waiting), d.cases.get("PC1")), (1, None))
 
     def test_a_hiccup_does_not_lose_the_machine(self):
-        for errors in ([429], [503, 503], [429] * 4):
+        for errors in ([429], [503, 503], [429] * 4, [429] * 8):
             d = live(None, isolate=list(errors))
             for r in (out("pc-one", PS), startup("pc-one")):
                 d.sysmon(r)
-            d.decide()
-            d.decide()
+            for _ in range(3):
+                d.decide()
             self.assertIn(("isolate", "PC1"), d.done, errors)
 
     def test_plan_b_when_isolation_is_refused(self):
@@ -179,6 +179,17 @@ class Test(unittest.TestCase):
         d.decide()
         self.assertEqual(set(d.done), {("block_ioc", "203.0.113.5"), ("kill_process", "PC1", 7), ("remove_persistence", "PC1", "a1")})
         self.assertEqual(sum(c[0] == "isolate" for c in d.c.calls), 1)
+
+    def test_plan_b_also_stops_a_known_planted_program(self):
+        d = live(None, isolate=[403])
+        d.sysmon(startup("pc-one"))
+        d.sysmon({"host": "pc-one", "event_id": 1, "image": "C:\\ProgramData\\evil.exe", "process_id": 55, "user": "x",
+                  "parent_image": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe", "command_line": "evil.exe"})
+        d.sysmon(out("pc-one", PS))
+        d.decide()
+        d.decide()
+        self.assertIn(("kill_process", "PC1", 55), d.done)
+        self.assertIn(("remove_persistence", "PC1", "a1"), d.done)
 
     def test_new_admin_is_disabled_without_haiku_but_not_every_new_account(self):
         dc = {"host": "dc-one", "subject_user": "boss"}
