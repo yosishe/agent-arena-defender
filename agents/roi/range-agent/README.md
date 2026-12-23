@@ -35,7 +35,26 @@ The first nine attacks cost about $1.50 in total, by the score cards.
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
 plan B and the dead-model pause. Those are only checked offline.
 
-**Eleventh version (now): single parts of elad-agent's PR 24, each tested alone.** Offline only, not run live yet.
+**Twelfth version (now): faster, steadier.** Offline only, not run live yet. Times below are from a stand-in with the delays we measured.
+
+| Taken machines | All cleaned, eleventh | All cleaned, twelfth |
+|---|---|---|
+| 1 | 4.9 s | 2.5 s |
+| 2 (one server) | 6.7 s | 3.1 s |
+| 3 (with the domain controller) | 8.5 s | 3.2 s |
+
+- **Connections stay open.** A new one costs about 0.4 s, for the range and for Haiku. Anything unusual goes the ordinary way.
+- **All actions at the same moment** (Yosi's idea), not one after the other. The next logs are fetched while Haiku thinks.
+- **Haiku gives a reason of at most 5 words.** Its answer comes after 0.7 to 0.9 s, before 1.9 s.
+- **A search that hangs is dropped after 4 s.** Before, it could stop the whole agent for 60 s, in every earlier version.
+- **Signs are marked RARE** when ordinary work hardly ever causes them. With one sign, Haiku's choice depended on tiny changes in the wording: 12, 2
+  or 11 of 12 times for the same web-server shell. With the mark it is 12 of 12 for all three wordings.
+- **The login log is read during the first seconds too.** A break-in with a stolen password shows only there.
+- **Yosi's server fix:** a server that is the source of the attack, with a second sign and nothing else to do there, may be disconnected.
+- **Checked with the real Haiku:** 99 of 100 made-up attacks, no action on 20 innocent days. That was just before the last three changes
+  (Yosi's fix, the 4 s limit, the login log), which passed the offline checks.
+
+**Eleventh version: single parts of elad-agent's PR 24, each tested alone.** Offline only, not run live yet.
 
 - **Added:** a program with the name of a Windows part in another folder; commands that weaken the virus scanner, firewall or log; a fake
   `MsMpEng.exe` or `WerFault.exe` reading lsass; tasks made by SYSTEM that start an odd program; the virus scanner's own log; theft in small

@@ -458,6 +458,63 @@ class Test(unittest.TestCase):
                 d.traffic({"id.orig_h": "10.0.0.1", "id.resp_h": "203.0.113.5", "orig_bytes": sent, "resp_bytes": got})
             self.assertEqual("upload" in getattr(d.cases.get("PC1"), "signs", ()), seen, (sent, got, staff))
 
+    def test_kept_connections(self):
+        """Answers, errors, packed answers, a connection the other side closed, and an answer that never comes."""
+        import gzip, http.server, threading, urllib.error, urllib.request
+        opened, wait = [], threading.Event()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                opened.append(self)
+                super().setup()
+
+            def do_GET(self):
+                if self.path == "/hang":
+                    wait.wait(5)
+                body = gzip.compress(b"hello") if self.headers.get("Accept-Encoding") == "gzip" else b"hello"
+                self.send_response(404 if self.path == "/no" else 200)
+                self.send_header("Content-Length", str(len(body)))
+                if body != b"hello":
+                    self.send_header("Content-Encoding", "gzip")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        server.daemon_threads = True
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(wait.set)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = "127.0.0.1:%d" % server.server_port
+        get = lambda path, **k: agent.quick_open(urllib.request.Request("http://" + address + path), **k).read()
+        self.assertEqual([get("/"), get("/"), get("/")], [b"hello"] * 3)
+        self.assertEqual(len(opened), 1)                                # one connection for all three
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            get("/no")
+        self.assertEqual((e.exception.code, e.exception.read()), (404, b"hello"))
+        agent.IDLE[address][-1][1].sock.close()
+        self.assertEqual(get("/"), b"hello")
+        with self.assertRaises(OSError):
+            get("/hang", timeout=0.2)
+
+    def test_only_rare_signs_are_marked_for_haiku(self):
+        d, seen = defender(None), []
+        d.ask = lambda text: seen.append(text) or {"options": [], "why": ""}
+        d.sysmon({"host": "pc-one", "event_id": 1, "image": PS, "parent_image": "C:\\Windows\\System32\\inetsrv\\w3wp.exe", "command_line": "whoami", "process_id": 5,
+                  "timestamp": "2026-12-23T12:00:00Z"})
+        d.decide()
+        self.assertIn("- strange shell (RARE):", seen[0])
+        d = defender(None)
+        d.ask = lambda text: seen.append(text) or {"options": [], "why": ""}
+        for r in (out("pc-one", PS), startup("pc-one")):
+            d.sysmon(r)
+        d.decide()
+        self.assertNotIn("(RARE)", seen[-1])
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):

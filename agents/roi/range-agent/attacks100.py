@@ -233,7 +233,7 @@ def like_haiku(text):
         if m:
             signs = []
         elif line.startswith("- "):
-            signs.append(line[2:].split(":")[0])
+            signs.append(line[2:].split(":")[0].replace(" (RARE)", ""))
         elif re.match(r"\d+\. ", line):
             if line.split(". ", 1)[1].startswith("disconnect the ") and "machines that are not" in line:
                 options.append(1)
