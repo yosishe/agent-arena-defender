@@ -4,11 +4,14 @@ import agent
 class NoCalls:
     def host(self,h): return HP[h]
 HP=json.loads(open(f"../runs/run1/hosts0.jsonl").readline())
+OLD={"4624":1000,"4672":200,"7045":300,"4769":300}   # as many old lines as the agent reads; the rest is judged
+past=lambda ev: json.load(open(f"../baseline/eventlog-{ev}.json"))
 def fresh():
     d=agent.Defender(NoCalls(),"none",True)
     for h in HP.values():
-        d.hosts[h["id"]]=h; d.by_name[h["hostname"].lower()]=h["id"]; d.by_name[h["id"].lower()]=h["id"]
-    return d
+        d.hosts[h["id"]]=h; d.by_name[h["hostname"].lower()]=h["id"]; d.by_name[h["id"].lower()]=h["id"]; d.by_ip[h["ip"]]=h["id"]
+    for ev,n in OLD.items(): d.learn_security(past(ev)[:n])
+    d.learned=True; return d
 if __name__=="__main__":
     agent.log=lambda *a:None
     d=fresh(); rows=sorted((json.loads(l) for l in open(sys.argv[1],encoding="utf-8")),key=lambda r:r["timestamp"]); last={}
@@ -24,7 +27,7 @@ if __name__=="__main__":
     q=fresh(); n=0
     for f in ("1","3","10","11","22"):
         for r in json.load(open(f"../baseline/sysmon-{f}.json")): q.sysmon(r); n+=1
-    for f in ("4698","7045","4624"):
-        for r in json.load(open(f"../baseline/eventlog-{f}.json")): q.security(r); n+=1
+    for f in ("4698","7045","4624","4769"):
+        for r in past(f)[OLD.get(f,0):]: q.security(r); n+=1
     print("normal lines",n,"-> strong cases",[ (h,list(k.signs)) for h,k in q.cases.items() if k.strong()],"asked about",len(q.options()))
     import collections; print(collections.Counter(s for k in q.cases.values() for s in k.signs))
