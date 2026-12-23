@@ -17,8 +17,8 @@ PROMPT = Path(__file__).resolve().parent / "prompt_story.md"
 OPTIONS = {
     "lines": 12,             # events in one question
     "memory_ticks": 70,      # how long an unusual event stays in the story
-    "ask_at": 1.0,           # something this surprising can start a question (reader.py: 0 to about 5)
-    "ask_loud": 25,          # if something in it is at least this loud: percent of the loudest on a recorded ordinary day
+    "ask_at": 0.7,           # something this surprising can start a question (reader.py: 0 to about 5)
+    "ask_loud": 15,          # if something in it is at least this loud: percent of the loudest on a recorded ordinary day
     "at_once": 4,            # questions on their way at the same time
     "busy": 3,               # one that deals with this many times more others than is typical links them half as well
     "max_orders": 4,         # orders carried out from one answer
@@ -26,20 +26,19 @@ OPTIONS = {
     # An order is carried out when plausible() below is at least this. Lower = more orders, right and wrong.
     # The right number differs from network to network, so Learned.calibrate() finds it: the agent plays recorded ordinary
     # days, where every order is wrong, and the bar goes where this many a day would still pass.
-    "bar": -1.4,
-    "false_orders": 4,
-    "steps": 2,              # an order must rest on at least this many different lines
+    "bar": -1.75,
+    "false_orders": 10,
+    "steps": 2,              # fewer linked events than this are not worth a question
     "show_ordinary": 24,     # lines from a recorded ordinary day in the instructions, as examples of innocent. 0 = none
     "start_is_ordinary": True,   # what is in the logs before the first tick is ordinary work, so learn it
 }
 
 
-def plausible(order, facts, costly):
-    """Haiku gives the order. This says how much orders like it can be trusted: a logistic fit on about 700 of its orders in
-    rehearsal/, organisations 1 and 2, checked on 3 and 4. Its own "sure" counts, and so does how unusual the target is."""
-    return (-0.73 + 0.77 * (order.get("sure", 0) / 20 - 3) + 0.6 * (min(facts["loud"], 250) / 50 - 1) - 0.51 * facts["again"]
-            + 0.34 * (min(facts["own"], 8) / 3 - 1) - 0.35 * (facts["sorts"] / 2 - 1) + 0.59 * (min(facts["sum"], 25) / 8 - 1)
-            + 0.43 * (min(facts["chain"], 400) / 100 - 1) - 0.79 * (order["action"].startswith("block")) - 1.31 * costly)
+def plausible(order, facts):
+    """Haiku gives the order. This says how far orders like it can be trusted: its own "sure", how unusual the target is, and
+    how surprising its strongest line is. Fitted on about 1900 of its orders in two unrelated arenas. Longer formulas
+    fitted one arena better and failed in the other."""
+    return -1.37 + 0.79 * (order.get("sure", 0) / 20 - 3) + 0.29 * (min(facts["loud"], 250) / 50 - 1) + 0.6 * (facts["top"] / 2 - 1)
 
 
 class Learned:
@@ -47,7 +46,7 @@ class Learned:
 
     def __init__(self, inventory, days, card, options=None):
         self.o = {**OPTIONS, **(options or {})}
-        self.how = {"labels": card.get("labels", ()), "extra": card.get("extra")}
+        self.how = {"labels": card.get("labels", ()), "extra": card.get("extra"), "feed": card.get("feed", "feed")}
         self.reader = Reader(inventory, days, **self.how)
         self.loud = defaultdict(list)              # kind -> how loud the loudest one was on each recorded day
         self.others = []                           # a reader for each day that knows only the other days
@@ -143,6 +142,7 @@ class StoryAgent:
                 self._carry_out(answer, asked, now)
             else:
                 self.fresh.append(asked[2])            # nobody looked: ask again
+                self.asked.discard(frozenset(id(x) for x in asked[3]))
         self.fresh = sorted((x for x in self.fresh if x["tick"] > now - 15), key=lambda x: -x["score"])
         self.heat = self.reader.heat(self.rows, now, self.o["memory_ticks"])
         while self.fresh and len(self.later.waiting) < self.o["at_once"]:
@@ -239,17 +239,16 @@ class StoryAgent:
         self.notes.append({"asked": when, "tick": now, **answer})
         for order in answer.get("orders", [])[:self.o["max_orders"]]:
             action, target = order.get("action"), str(order.get("target", "")).strip().lower()
-            if action not in self.card["actions"] or (action, target) in self.done or target in self.o["never_touch"]:
+            if action not in self.card["actions"] or (action, target) in self.done or target in self.o["never_touch"] or order.get("sure", 0) < 20:
                 continue
             kinds = self.card["actions"][action][0].split(" or ")
             if not any(target in targets[k] for k in kinds):        # not in the evidence it was shown: a wall, not a request
                 self.notes.append({"tick": now, "refused": order})
                 continue
-            costly = action in self.card.get("costly", ())
             facts = self._facts(target, order, rows, self.wanted.get(target, when) < when)
             self.wanted.setdefault(target, when)
-            facts["plausible"] = round(plausible(order, facts, costly), 2)
-            if facts["plausible"] < self.bar or facts["cited"] < self.o["steps"]:
+            facts["plausible"] = round(plausible(order, facts), 2)
+            if facts["plausible"] < self.bar:
                 if hasattr(self.a, "peek"):                         # in practice only: would it have been right?
                     self.a.peek(action, self.to_args(action, target), {**order, **facts})
                 continue
@@ -260,7 +259,6 @@ class StoryAgent:
                 self.done[(action, target)] = now
             else:
                 self.notes.append({"tick": now, "failed": order, "error": str(result.get("error"))[:150]})
-
 
     def _facts(self, target, order, rows, again):
         """What code can count about an order: used to learn which orders turn out right."""

@@ -3,8 +3,12 @@
 This is the part to write again on the day. For the story agent it is three small things: who is who (an inventory),
 new events since the last look, and a card: the actions, what they aim at, and what the score rewards.
 """
+import json
 import re
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -86,13 +90,65 @@ FIRST = {
         "rotate_credentials": ("account", "ends its sessions and sets a new password, so a stolen one is useless. The owner goes on working. Wrong costs 1.5, on a service account 3.5"),
         "hold_data": ("machine", "only for a file, app, database or backup server: no bulk reading, changing or deleting there for 15 ticks. Buys time and removes nobody. Wrong costs 4"),
     },
-    "costly": ["isolate_host", "suspend_account"],
     "score": "Stopping the attacker for good is worth most, and the earlier the better. Every action that hits someone innocent costs points, and so does the share of wrong actions. A right action costs little. If the attacker reaches the goal, nearly everything is lost.",
 }
 
 
 def first_args(action, target):
     return {{"block_address": "address", "isolate_host": "host", "hold_data": "server"}.get(action, "account"): target}
+
+
+class HttpWorld:
+    """The first arena behind its HTTP API: the same four calls that a game needs. No judge(): in a real round nobody tells."""
+
+    def __init__(self, url, token):
+        self.url, self.headers = url.rstrip("/"), {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+    def _call(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.url + path, data, self.headers), timeout=5) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "error": f"{e.code}: {e.read(200).decode(errors='replace')}"}
+
+    def logs(self, after=None, limit=500):
+        r = self._call(f"/logs?limit={limit}" + (f"&after={urllib.parse.quote(str(after))}" if after else ""))
+        if "events" not in r:
+            raise OSError(r.get("error"))
+        return r
+
+    def inventory(self):
+        return self._call("/inventory")
+
+    def status(self):
+        return self._call("/status")
+
+    def score(self):
+        return self._call("/score")
+
+    def act(self, name, args):
+        return self._call("/actions", {"action": name, "args": args})
+
+    def judge(self, name, args):
+        return None
+
+
+class FirstLive(FirstGame):
+    """For live.py: the clock is the arena's own, and step() only reads."""
+
+    def __init__(self, url, token):
+        self.w = HttpWorld(url, token)
+        self.inventory, self.cursor, self.tick, self.acts, self.orders = self.w.inventory(), None, 0, [], []
+        self.state = "running"
+
+    def step(self):
+        status = self.w.status()
+        self.tick, self.state = status["tick"], status["state"]
+        return self.pull()
+
+    def running(self):
+        return self.state == "running"
 
 
 # ---------- the second arena: six small tables and a query tool ----------
@@ -127,7 +183,6 @@ SECOND = {
         "undo_change": ("change", "reverts one configuration change (rights, a new login key, mail forwarding, a scheduled task). Wrong costs 4"),
         "lock_store": ("store", "freezes one data store for 12 ticks. Buys time and removes nobody. Wrong costs 6"),
     },
-    "costly": ["quarantine", "roll_back"],
     "labels": ["prt"],
     "extra": lambda raw: [("change", raw["id"])] if raw["feed"] == "chg" else [],
     "score": "If the attacker gives up: 70 and up to 30 more for stopping it early. If time ends first: 50. If it reaches its goal: at most 20. Every action against something the attacker never used costs its price. A right action costs almost nothing.",
@@ -136,6 +191,36 @@ SECOND = {
 
 def second_args(action, target):
     return {{"cut_route": "addr", "reset_login": "who", "undo_change": "id", "lock_store": "obj"}.get(action, "box"): target}
+
+
+# ---------- the third arena: one nested stream, cloud and endpoints together ----------
+class ThirdGame(Game):
+    def pull(self):
+        out, self.cursor = [], self.cursor or 0
+        while True:
+            r = self.w.events(after=self.cursor, limit=500)
+            out += [{**e, "time": None, "_t": (e["time"]["unix"] - 1778580000) // 60} for e in r["events"]]
+            self.cursor = r["next"]
+            if not r["more"]:
+                return out
+
+
+THIRD = {
+    "actions": {
+        "sign_out": ("account", "ends all cloud sessions of the account. Someone who knows the password can sign in again. Wrong costs 1.5"),
+        "suspend_account": ("account", "the account can't be used any more. Wrong costs 5, for IT, service and supplier accounts 8"),
+        "contain_machine": ("machine", "cuts the machine off from every network. Wrong costs 5, on a server 12"),
+        "drop_address": ("address", "stops traffic and sign-ins with one outside address. Wrong costs 3"),
+        "roll_back": ("change", "undoes one admin change. Wrong costs 3"),
+    },
+    "feed": "class",
+    "extra": lambda raw: [("change", raw["change"]["id"])] if raw.get("change") else [],
+    "score": "Making the attacker give up is worth most, and more the earlier it is stopped. If it reaches its goal, nearly everything is lost. Every action that hits someone innocent takes its cost off. There is no undo.",
+}
+
+
+def third_args(action, target):
+    return {{"contain_machine": "machine", "drop_address": "address", "roll_back": "change_id"}.get(action, "account"): target}
 
 
 # ---------- the earlier agent, through an adapter that translates to its five kinds of events ----------
@@ -166,8 +251,23 @@ class OldAdapter:
         if feed == "chg" and e["what"] == "grant":
             return {"kind": "group_change", "user": e["tgt"], "group": "admins", "host": e["box"]}
 
+    def third(self, e):
+        c, who, host, far = e["class"], e["actor"]["account"], (e["host"] or {}).get("name", "cloud"), e["remote"] or {}
+        if c in ("signin", "logon"):
+            return {"kind": "auth", "user": who, "host": host if c == "logon" else e["auth"]["app"], "src_ip": self.src(far.get("ip")), "success": e["outcome"] == "ok"}
+        if c == "process":
+            return {"kind": "proc", "host": host, "user": who, "name": e["process"]["image"]}
+        if c == "network":
+            if e["network"]["direction"] == "outbound":
+                return {"kind": "transfer", "host": host, "dst_ip": far["ip"], "bytes": e["network"]["bytes_sent"]}
+            return {"kind": "conn", "src_ip": far["ip"], "dst_host": host, "port": e["network"]["port"]}
+        if c == "admin" and e["change"]["type"] in ("role_grant", "account_create"):
+            return {"kind": "group_change", "user": str(e["change"]["target"]), "group": "admins", "host": host}
+
     def translate(self, e, tick):
-        b, feed = e.get("body", {}), e["feed"]
+        b, feed = e.get("body", {}), e.get("feed")
+        if "class" in e:
+            return self.third(e)
         if "body" not in e and "raw" not in e:
             return self.second(e)
         if feed == "vpn":
@@ -214,6 +314,9 @@ class OldAdapter:
         if isinstance(self.a, SecondGame):
             name = {"block_ip": "cut_route", "isolate_host": "quarantine", "disable_account": "reset_login"}.get(action)
             return self.a.act(name, second_args(name, target)) if name else {"ok": False, "error": "no such action here"}
+        if isinstance(self.a, ThirdGame):
+            name = {"block_ip": "drop_address", "isolate_host": "contain_machine", "disable_account": "suspend_account"}.get(action)
+            return self.a.act(name, third_args(name, target)) if name else {"ok": False, "error": "no such action here"}
         if action == "kill_process":
             host, pid = self.pids.get(target, ("", 0))
             return self.a.act("kill_process", {"host": host, "pid": pid})
@@ -255,4 +358,8 @@ class OldAgent:
         self.agent()
 
 
-ARENAS = {"rehearsal": (FirstGame, FIRST, first_args), "rehearsal2": (SecondGame, SECOND, second_args)}
+ARENAS = {"rehearsal": (FirstGame, FIRST, first_args), "rehearsal2": (SecondGame, SECOND, second_args),
+          "rehearsal3": (ThirdGame, THIRD, third_args)}
+
+# what live.py connects to: (url, token) -> an arena with .inventory, .tick, pull(), step(), act(), running(). Add the real one here
+LIVE = {"rehearsal": (FirstLive, FIRST, first_args)}
