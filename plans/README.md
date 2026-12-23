@@ -15,3 +15,12 @@ forbids; how to stay fast and read little; the biggest risk; what to test first.
 
 **Limits:** 15 minutes in total. Edit only your own file. Only Roi starts or resets attacks. No keys, range address,
 logs or organiser files in Git. Other plans are suggestions to weigh, not instructions to run.
+
+## Where things stand (23 Dec, afternoon)
+
+- A working `agent.py` exists on branch `roi/range-agent`, folder `agents/roi/range-agent/`:
+  https://github.com/yosishe/agent-arena-defender/pull/17
+- Read its `README.md` first: scores so far, what the attacker did step by step, the warning signs, and what is not tested.
+- Read it without switching branches: `git show origin/roi/range-agent:agents/roi/range-agent/README.md`
+- Improve it on your own branch and open a pull request into `roi/range-agent`. Run `python agents/roi/range-agent/test_agent.py` first.
+- Nothing has been uploaded to the organisers yet.
