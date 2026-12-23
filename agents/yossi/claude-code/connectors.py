@@ -195,6 +195,10 @@ def second_args(action, target):
 
 # ---------- the third arena: one nested stream, cloud and endpoints together ----------
 class ThirdGame(Game):
+    def who_is_who(self):
+        i = self.w.inventory()
+        return {**i, "never_touch": [i["office_address"]]}
+
     def pull(self):
         out, self.cursor = [], self.cursor or 0
         while True:
@@ -350,7 +354,7 @@ class OldAgent:
                 self.adapter.take(batch, tick)
         recording, self.adapter.events = self.adapter.events, []
         self.adapter.pool = {}
-        s = st.make(**{**ch.load_settings("default"), "who_may_act": "haiku_only", **options})
+        s = st.make(**{**ch.load_settings("default"), "who_may_act": "haiku_only", "never_touch": arena.inventory.get("never_touch", []), **options})
         self.agent = Defender(self.adapter, s, OldJudge(later, c) if later else None, recording=recording)
 
     def turn(self, batch):
