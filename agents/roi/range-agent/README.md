@@ -22,6 +22,7 @@
 | at once | fifth | 97.6 | evicted; [full report](reports/2026-12-23-practice-attack.md) |
 | 25 s late | sixth (now) | 78.0 | evicted from a workstation, the file server and the domain controller; 8 of 8 actions right, 5 credentials stolen |
 
+What happened in each attack: [all nine practice attacks](reports/2026-12-23-all-attacks.md).
 Nine attacks cost about $1.50 in total, by the score cards.
 
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
