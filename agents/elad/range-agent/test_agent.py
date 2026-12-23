@@ -696,6 +696,56 @@ class TestServerAndWebScriptGaps(unittest.TestCase):
         self.assertIn("base-a1", k.page_artifacts)
 
 
+class TestPageWatch(unittest.TestCase):
+    ENTRY = {"artifact_id": "n1", "name": "OneDriveSync", "command": "C:\\ProgramData\\od\\sync.exe"}
+    CONN = {"pid": 9100, "process": "svchost.exe", "remote_addr": "203.0.113.9", "remote_port": 443, "state": "ESTABLISHED"}
+
+    def changed(self, entry=False, conn=False, base=CLEAN_WS_PAGE):
+        page = dict(base)
+        if entry:
+            page["autoruns"] = base["autoruns"] + [self.ENTRY]
+        if conn:
+            page["network_connections"] = base["network_connections"] + [self.CONN]
+        return page
+
+    def watched(self, after, answer=None):
+        d, r = make_defender(answer=answer)
+        d.read_all_pages()
+        r._pages.update(after)
+        d.read_all_pages()
+        d.apply_page_changes()
+        return d, r
+
+    def test_unchanged_pages_make_no_case_and_every_machine_is_read(self):
+        d, r = self.watched({})
+        self.assertEqual(set(r.page_calls), set(d.hosts))
+        self.assertEqual(d.cases, {})
+
+    def test_one_change_alone_does_nothing(self):
+        for kind in ({"entry": True}, {"conn": True}):
+            d, _ = self.watched({"PC3": self.changed(**kind)})
+            self.assertEqual(d.options(), [])
+
+    def test_entry_and_connection_together_disconnect_only_that_workstation(self):
+        d, r = self.watched({"PC3": self.changed(entry=True, conn=True)}, answer={"options": [1]})
+        d.decide()
+        self.assertEqual([c for c in r.calls if c[0] == "isolate"], [("isolate", "PC3")])
+
+    def test_model_outage_does_not_act_on_page_changes_alone(self):
+        d, r = self.watched({"PC3": self.changed(entry=True, conn=True)})
+        d.decide()
+        self.assertEqual(r.calls, [])
+
+    def test_same_change_on_many_machines_is_ignored(self):
+        d, _ = self.watched({h: self.changed(entry=True, conn=True) for h in ("PC1", "PC2", "PC3", "PC4")})
+        self.assertEqual(d.cases, {})
+
+    def test_new_browser_connection_is_not_a_change(self):
+        page = dict(CLEAN_WS_PAGE, network_connections=CLEAN_WS_PAGE["network_connections"] + [dict(self.CONN, process="chrome.exe")])
+        d, _ = self.watched({"PC3": page})
+        self.assertEqual(d.cases, {})
+
+
 class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
     def test_5000_rows_per_hour_pull_never_freezes_and_catches_tail_and_late_rows(self):
         # Start with 100 initial rows at 10:00:00..10:01:39

@@ -50,6 +50,9 @@ MAX_PULL_ROWS = 3000
 PAGE_SIZE = 1000
 MAX_CASES = 6
 PID_GAP_THRESHOLD = 5000
+PAGE_WATCH_S = 8.0        # how often every machine page is read again
+PAGE_WATCH_WORKERS = 4    # few, so the log searches are not crowded out
+PAGE_COMPANY_WIDE = 4     # the same change on this many machines is policy or an update, not an intrusion
 MODEL_TIMEOUT_S = 8
 MODEL_BACKOFF_S = 5
 CLEAN_VERIFY_DELAY_S = 4.0
@@ -652,6 +655,8 @@ class Defender:
         self.peers_warmed = False
         self.first_entries = {}       # (host_id, artifact_id) -> command at the first page read
         self.tampered = set()         # (host_id, artifact_id) whose command changed after that
+        self.first_pages = {}         # host_id -> (startup entries, outside connections) at the first read
+        self.page_changes = {}        # host_id -> (new entries, new connections) at the latest read
         self.done = {}                # (action, *args) -> wall_ts
         self.rejected = set()         # (action, *args) permanently rejected by range
         self.failures = Counter()
@@ -992,11 +997,59 @@ class Defender:
         return pg
 
     def note_entry_changes(self, hid, pg):
-        """A startup entry that keeps its id but changes its command was tampered with."""
-        for item in (self.baseline.parse_page(pg) or {}).get("persist", []):
+        """Compare a page with the first one read for this machine: new or rewritten startup entries, new outside connections."""
+        parsed = self.baseline.parse_page(pg)
+        if not parsed:
+            return
+        for item in parsed["persist"]:
             aid = item["artifact_id"]
             if aid and self.first_entries.setdefault((hid, aid), item["raw_cmd"]) != item["raw_cmd"]:
                 self.tampered.add((hid, aid))
+        entries = {item["tuple"]: item for item in parsed["persist"]}
+        conns = {
+            (proc, c["remote_addr"]): c["pid"]
+            for proc, found in parsed["out_conns"].items() if proc not in BROWSERS
+            for c in found
+        }
+        first_entries, first_conns = self.first_pages.setdefault(hid, (set(entries), set(conns)))
+        self.page_changes[hid] = (
+            {key: item for key, item in entries.items() if key not in first_entries},
+            {key: pid for key, pid in conns.items() if key not in first_conns},
+        )
+
+    def read_all_pages(self):
+        """Read every connected machine's page once; note_entry_changes does the comparing."""
+        ids = [hid for hid in list(self.hosts) if ("isolate", hid) not in self.done]
+        if ids:
+            with ThreadPoolExecutor(min(PAGE_WATCH_WORKERS, len(ids))) as pool:
+                list(pool.map(lambda hid: self.page(hid, force=True), ids))
+
+    def watch_pages(self):
+        while not self.over:
+            started = time.time()
+            self.guard(self.read_all_pages)
+            time.sleep(max(1.0, PAGE_WATCH_S - (time.time() - started)))
+
+    def apply_page_changes(self):
+        """Turn page changes into weak signs: a case needs both kinds, or one of them plus a sign from the logs.
+        Runs on the main thread, so the page reader never touches the cases."""
+        changes = list(self.page_changes.items())
+        spread = Counter(key for _hid, (entries, conns) in changes for key in list(entries) + list(conns))
+        for hid, (entries, conns) in changes:
+            for key, item in entries.items():
+                if spread[key] >= PAGE_COMPANY_WIDE:
+                    continue
+                k = self.case(hid)
+                k.add("page_new_persist", 1, "persist", "%s entry %s appeared during the run: %s" % (item["kind"], item["name"], item["raw_cmd"]))
+                if item["artifact_id"]:
+                    k.page_artifacts.setdefault(item["artifact_id"], (item["kind"], item["name"], item["raw_cmd"], "appeared during the run"))
+            for (proc, addr), pid in conns.items():
+                if spread[(proc, addr)] >= PAGE_COMPANY_WIDE:
+                    continue
+                k = self.case(hid)
+                k.add("page_new_conn", 1, "page", "%s (pid=%s) opened a new outside connection to %s during the run" % (proc or "unknown", pid, addr))
+                if pid:
+                    k.implants.setdefault(pid, (proc or "unknown", "new outside connection"))
 
     def flag_page_entries(self, hid, k, parsed):
         """Entries that are suspect without any peer comparison: changed ones, and web folder scripts after a web shell."""
@@ -2456,6 +2509,7 @@ class Defender:
         return k, opts, picks, clean(ans.get("why"), 120), time.time() - t0
 
     def decide(self):
+        self.apply_page_changes()
         open_cases = self.options()
         pending = [
             (k, opts)
@@ -2685,6 +2739,7 @@ class Defender:
                     learning = True
                     threading.Thread(target=self.learn_normal, daemon=True).start()
                     threading.Thread(target=self.warmup_peer_pages, daemon=True).start()
+                    threading.Thread(target=self.watch_pages, daemon=True).start()
                     if n == 1:
                         log("round 1 fast-path complete: new=%d cases=%d" % (len(new_sys), len(self.cases)))
                         time.sleep(max(0.5, interval))

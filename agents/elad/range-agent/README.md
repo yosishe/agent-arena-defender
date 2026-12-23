@@ -47,6 +47,15 @@ Single-file, Python 3.9+ stdlib-only (< 256 KB) autonomous defender running on `
 - **`offline` (replay, real Haiku):** on that run's world only the infected workstation is isolated (3 of 3); same on the earlier 43.2 world. Designed on these runs; no live run since. The extra learning queries' effect on speed and query score is not measured.
 - **Trade-off:** a stolen regular login to a busy server, or an exact copy of an everyday launch or system task, is no longer flagged by that event.
 
+## Page watching
+
+After the first look at the logs, every connected machine's page is read again about every 8 seconds and compared with its first read.
+
+- A new startup entry and a new outside connection (browsers excluded) are each a weak sign. One alone does nothing; a workstation case opens when both appear, or one joins a log sign.
+- The same change on 4 or more machines is ignored as a company-wide change.
+- **Limit:** a machine changed before the first read looks unchanged.
+- **`offline`** only: speed, query cost and changes on healthy machines are not measured on the range.
+
 ## Exploration mode (`explore.py`)
 
 Watches an attack without stopping it, to study the later stages. It uses the same detectors and Haiku questions as `agent.py`, and its client wrapper refuses every action call. `agent.py` is unchanged.
