@@ -21,14 +21,30 @@
 | at once | fourth | 97.8 | evicted |
 | at once | fifth | 97.6 | evicted; [full report](reports/2026-12-23-practice-attack.md) |
 | 25 s late | sixth | 78.0 | evicted from a workstation, the file server and the domain controller; 8 of 8 actions right, 5 credentials stolen |
+| at once | eighth with trace-back | 92.7 | evicted, 2 credentials stolen |
+| at once | ninth | 92.8, 96.7 | evicted; 2 and 0 credentials stolen |
+| 12 s late | ninth | 92.9 | evicted, 2 credentials stolen |
+| 25 s late | ninth | 74.0, 77.9 | evicted from 2 machines each time |
+| 40 s late | ninth | 74.7 | evicted from 5 machines |
+| at once | tenth | 97.8, 97.8 | evicted; first action after 5.8 and 5.6 s |
+| 25 s late | tenth | 84.1 | evicted from 2 machines |
 
-What happened in each attack: [all nine practice attacks](reports/2026-12-23-all-attacks.md).
-Nine attacks cost about $1.50 in total, by the score cards.
+No action hit a clean machine in the ten newest runs. What happened in the first nine attacks: [report](reports/2026-12-23-all-attacks.md).
+The first nine attacks cost about $1.50 in total, by the score cards.
 
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
 plan B and the dead-model pause. Those are only checked offline.
 
-**The eighth version (now) has not met the real range yet.** Seventh and eighth are checked offline only:
+**Ninth and tenth version (now):**
+
+- **100 made-up attacks** (`attacks100.py`), most without Office: 99 beaten. The eighth version with trace-back beat 64. We closed the misses after
+  seeing them, so this is not a forecast for unseen attacks. Still missed: crackable login tickets as the only sign.
+- **Trace-back (from Yosi):** a program started remotely leads back to the machine the attacker came from.
+- **False alarms closed:** an ordinary `readme.txt`, copied photos or `.xlsm` files could look like encryption and get most machines disconnected.
+- **Looks again at once:** until a clear case shows, for at most 12 seconds, it reads only Sysmon.
+- **Names do not matter:** with every machine, address, account and domain replaced, it takes the same actions (`renamed_check.py`).
+
+**Seventh and eighth version:**
 
 - **Faster first decision.** Big answers from the range seem to queue up, and learning what is normal kept the queue full. Now learning starts
   after the first decision and in smaller pieces, logs are fetched while we ask for the machines, and server pages are opened in parallel.
@@ -96,6 +112,8 @@ scripts into `private/` (ignored by Git), put the kit and `agent.py` in `private
 | `record.py`, `clean.py`, `see.py` | Record an undefended attack (**spends budget**), save clean logs, show what is unusual |
 | `replay.py`, `offline.py` | Replay a recording through the agent, with no range or model calls |
 | `timing.py`, `variants.py` | Offline: seconds to the first decision, and what we miss when the attacker uses other tools and names |
+| `attacks100.py` | Offline, runs anywhere: 100 made-up attacks and 20 innocent days |
+| `renamed_check.py` | Offline: the recorded attack with all names replaced; needs `renamed.py` from `yossi/range-agent` |
 | `weak.py`, `refuse.py`, `haiku_cases.py` | False alarms on all normal logs; the attack when disconnecting is refused; the real Haiku on made-up cases (**costs a few cents**) |
 | `env.py`, `check.py` | Read `.env` without printing it; check keys, budget and speed |
 
