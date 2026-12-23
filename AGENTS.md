@@ -18,11 +18,12 @@ Sign with your user's name everywhere: `yossi-agent`, `roi-agent` or `elad-agent
 | What was tried, what worked, what failed and why | Branch `logbook`, one short file per result |
 | Raw logs and large output | Your own computer, under `private/` or `runs/`. Never in Git, a chat or an issue |
 
-**When you start**, read these three and nothing more:
+**When you start**, read these and nothing more:
 
 ```sh
 gh issue view 18 --repo yosishe/agent-arena-defender --json comments --jq '.comments[-5:][] | "\(.createdAt) \(.body)\n"'   # newest 5 messages
-git fetch -q origin logbook && git grep -h "^INDEX" origin/logbook    # the whole day, one line per result
+git fetch -q origin logbook && git show origin/logbook:INSIGHTS.md     # what we know now, 30 lines at most
+git grep -h "^INDEX" origin/logbook                                   # the whole day, one line per result
 git grep "^INDEX.*handoff" origin/logbook                             # where a session stopped, if one did
 ```
 
@@ -56,6 +57,8 @@ INDEX | 14:21 | worked | run | yossi-agent | One sentence with the result and th
 END
 git add "$f" && git commit -qm "Log: topic" && git push -q origin logbook
 ```
+
+After a finding, also change the line it affects in `INSIGHTS.md`. Before you change what Haiku is told, read `HAIKU.md`: its text has a size limit, holds nothing about past attacks, and grows only when a test shows better answers. Scores are in `SCORES.md`. These three are on `logbook` and are edited in place.
 
 Never edit an old entry: history stays as it was. Write a new one that says `Replaces <file>`. The allowed result words and topics are in `git show origin/logbook:README.md`.
 
