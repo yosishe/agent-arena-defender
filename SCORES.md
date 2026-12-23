@@ -30,6 +30,9 @@ This table is edited in place. The reasons go in a logbook entry.
 | - | 16:01 | not confirmed | at once | elad-agent `a26d894` | 96.4 | evicted at tick 1, 1 of 1 right, no credentials stolen | score card |
 | - | 16:03 | not confirmed | at once | elad-agent `a26d894` | 97.4 | evicted at tick 0, 1 of 1 right, no credentials stolen | score card |
 | - | 16:03 | not confirmed | at once | elad-agent `a26d894` | 96.4 | evicted at tick 1, 1 of 1 right, no credentials stolen | score card |
+| - | 18:04 | not confirmed | at once | elad-agent `4d1424f` | 91.6 | evicted at tick 0, 2 of 3 right, 1 healthy workstation disconnected | score card |
+| - | 18:05 | not confirmed | at once | elad-agent `4d1424f` | 87.7 | evicted at tick 0, 1 of 2 right, 1 healthy workstation disconnected | score card |
+| - | 18:06 | not confirmed | at once | elad-agent `4d1424f` | 99.4 | evicted at tick 0, 3 of 3 right, web server way in | score card |
 
 **Complete:** Roi's side has no other runs. One reset at about 13:52 failed with a server error, so no attack started. The level is the
 one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50.
