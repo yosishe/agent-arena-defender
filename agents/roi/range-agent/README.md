@@ -19,8 +19,9 @@
 | 45 s late | third | 25.2 | encryption had begun; 21 of 31 machines saved |
 | 33 s late | fourth | 73.1 | evicted, 3 machines had been taken, 6 credentials stolen |
 | at once | fourth | 97.8 | evicted |
+| at once | fifth (now) | 97.6 | evicted; [full report](reports/2026-12-23-practice-attack.md) |
 
-Seven attacks cost about $1.20 in total, by the score cards.
+Eight attacks cost about $1.20 in total, by the score cards.
 
 **Not tested live:** `extreme` and `stinger`; cleaning the file server; the current rescue step (Haiku decides, machines
 isolated in parallel). Those are only checked offline.
@@ -29,7 +30,7 @@ isolated in parallel). Those are only checked offline.
 counted as effective; a second entry with the same name counted as wrong. Blocking three remote-control addresses that staff
 also use counted as effective too, so rule 4 above is probably too strict about addresses. Not changed or tested yet.
 
-## Warning signs added from MITRE ATT&CK (fifth version, not run live yet)
+## Warning signs added from MITRE ATT&CK (fifth version; the one live run ended before they were needed)
 
 | Sign | Technique | What counts |
 |---|---|---|
