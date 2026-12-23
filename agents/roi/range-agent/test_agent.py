@@ -429,6 +429,35 @@ class Test(unittest.TestCase):
             d.case("pc-one").add(name, 1, "x")
         self.assertEqual(len(d.options()), 1)
 
+    def test_parts_from_elad(self):
+        """Each line of an attack gives its sign; the ordinary line next to it gives none."""
+        W, V = "C:\\Windows\\System32\\", "C:\\ProgramData\\Vendor\\"
+        run = lambda image, cmd="x": ("sysmon", dict(event_id=1, image=image, parent_image=W + "svchost.exe", command_line=cmd, process_id=7))
+        reads = lambda image: ("sysmon", dict(event_id=10, source_image=image, target_image=W + "lsass.exe", source_process_id=7, granted_access="0x1010"))
+        task = lambda cmd: ("security", dict(event_id=4698, subject_user="LocalSystem", task_name="Upd", command=cmd))
+        scan = lambda ev, **k: ("scanner", dict(k, event_id=ev))
+        for sign, bad, good in (
+                ("false name", run(V + "svchost.exe"), run(W + "svchost.exe")),
+                ("protection off", run(PS, "powershell Add-MpPreference -ExclusionPath C:\\ProgramData"), run(PS, "powershell Get-MpPreference")),
+                ("protection off", run(W + "sc.exe", "sc stop WinDefend"), run(W + "sc.exe", "sc query WinDefend")),
+                ("lsass", reads(V + "MsMpEng.exe"), reads("C:\\ProgramData\\Microsoft\\Windows Defender\\MsMpEng.exe")),
+                ("lsass", reads(V + "WerFault.exe"), reads(W + "WerFault.exe")),
+                ("task", task(V + "s.exe"), task("C:\\Program Files\\Zoom\\bin\\ZoomUpdate.exe /c")),
+                ("protection off", scan(1150, rtp="disabled"), scan(1150, rtp="enabled", tamper_protection="enabled", product_status="running")),
+                ("scanner alarm", scan(1116, threat_name="x"), scan(1001, threats_found=0))):
+            for (read, line), seen in ((bad, True), (good, False)):
+                d = defender(None)
+                getattr(d, read)(dict(line, host="pc-one", timestamp="2026-12-23T12:00:00Z", user="u"))
+                self.assertEqual(sign in getattr(d.cases.get("PC1"), "signs", ()), seen, (sign, line))
+
+    def test_theft_in_small_or_padded_pieces(self):
+        for sent, got, staff, seen in ((900, 100, 0, True), (900, 800, 0, False), (900, 100, 3, False)):
+            d = defender(None)
+            d.staff_use["203.0.113.5"] = set(range(staff))
+            for _ in range(20):
+                d.traffic({"id.orig_h": "10.0.0.1", "id.resp_h": "203.0.113.5", "orig_bytes": sent, "resp_bytes": got})
+            self.assertEqual("upload" in getattr(d.cases.get("PC1"), "signs", ()), seen, (sent, got, staff))
+
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})
         for r in (out("pc-one", PS), startup("pc-one")):

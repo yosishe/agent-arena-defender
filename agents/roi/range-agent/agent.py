@@ -29,6 +29,8 @@ COMMON = set("tmp doc docx xls xlsx ppt pptx dmp pdf txt log xml json dat lnk jp
              "xlsm xlsb xltx xltm xlam docm dotx dotm pptm potx ppsx pub mdb accdb mpp dwg dxf dwf rvt skp stl step psd ai eps indd tif tiff webp raw cr2 nef "
              "ics vcf p7m xps epub m4a aac flac ogg wmv mkv m4v webm srt java class c h cpp cs go rb php ipynb yaml yml toml sql mdf ldf bson parquet "
              "sav mat r rdata tex bib iso img vhd vhdx pcap kml shp gpx key numbers pages rdp cer crt pfx p12 pem asc sig".split())
+WINDOWS_NAMES = {"svchost.exe", "lsass.exe", "services.exe", "csrss.exe", "smss.exe", "wininit.exe", "winlogon.exe", "explorer.exe", "taskhostw.exe", "spoolsv.exe",
+                 "dllhost.exe", "conhost.exe", "rundll32.exe", "runtimebroker.exe", "dwm.exe", "searchindexer.exe", "werfault.exe", "wmiprvse.exe"}
 DEFENDER = "c:\\programdata\\microsoft\\windows defender\\msmpeng.exe"
 SYSTEM_DIR = ("c:\\windows\\", "c:\\program files\\", "c:\\program files (x86)\\")
 ANYONE_WRITES = re.compile(r"^c:\\windows\\(temp|tasks|tracing|debug|system32\\(tasks|spool))\\")
@@ -134,6 +136,7 @@ class Defender:
         self.rejected = set()           # (action, target) the range will not do
         self.failures = Counter()       # (action, target) -> tries that failed
         self.model_rest = 0             # do not ask Haiku before this time
+        self.sums = defaultdict(lambda: [0, 0])     # (machine, outside address) -> bytes out, bytes in
         self.uploads = Counter()        # machine -> large uploads to the outside
         self.normal_out = Counter()     # programs that talked to the outside before the attack
         self.reach_all = defaultdict(set)   # host -> inside machines contacted on admin ports, by any program
@@ -256,6 +259,9 @@ class Defender:
             return
         ev, img, user = r.get("event_id"), base(r.get("image")), r.get("user", "")
         pid = r.get("process_id")
+        if ev in (1, 3) and img in WINDOWS_NAMES and ":" in str(r.get("image")) and odd(r.get("image")):
+            k.add("false name", 3, "%s carries the name of a part of Windows, but runs from another folder" % r.get("image"))
+            k.pids[pid] = img
         if ev == 22:
             self.tunnel(k, str(r.get("query_name", "")).lower().strip("."), img, pid)
         if ev == 3:
@@ -339,15 +345,19 @@ class Defender:
                 k.pids[pid] = img
             if re.search(r"-enc|frombase64|downloadstring|invoke-webrequest|iwr |bitstransfer|-w(indowstyle)? hidden|vssadmin|shadowcopy|wevtutil +cl|"
                          r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|reg(\.exe)? +save|ntds|"
-                         r"set-mppreference|wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
+                         r"wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
                 k.add("command", 2, "%s ran: %s" % (img, cmd))
+                k.pids[pid] = img
+            if re.search(r"(set|add)-mppreference|disable(realtime|behavior|ioav|script)monitoring|(stop|config|delete) +\"?(windefend|sense|mpssvc|eventlog)\b", cmd, re.I):
+                k.add("protection off", 3, "%s switches off or weakens the virus scanner, firewall or log: %s" % (img, cmd))
                 k.pids[pid] = img
             if re.search(r"reg(\.exe)? +save.*(sam|security|system)|ntdsutil|comsvcs.*minidump|sekurlsa|vssadmin.*create|cpassword", cmd, re.I):
                 k.add("password theft", 3, "%s copies stored passwords: %s" % (img, cmd))
         elif ev == 10 and base(r.get("target_image")) == "lsass.exe" and img == "":
             src = base(r.get("source_image"))
             self.lsass_readers[(k.host, r.get("source_process_id"))] = seconds(r["timestamp"])
-            if src not in ("msmpeng.exe", "werfault.exe"):
+            where = str(r.get("source_image", "")).lower()
+            if where != DEFENDER and (src not in ("msmpeng.exe", "werfault.exe") or odd(where)):
                 k.add("lsass", 1, "%s opened lsass with access %s" % (r.get("source_image"), r.get("granted_access")))
         elif ev == 8:
             src, target = str(r.get("source_image", "")), base(r.get("target_image"))
@@ -481,7 +491,9 @@ class Defender:
                 src.add("password guessing", 2, "%d failed logins for %d different accounts from %s" % (self.tries[ip], len(self.failed[ip]), ip))
                 if not inside(ip):
                     k.c2.setdefault(ip, r.get("timestamp", ""))
-        elif ev == 4698 and str(r.get("subject_user", "")).lower() not in ("localsystem", "nt authority\\system", "system", ""):
+        elif ev == 4698 and (str(r.get("subject_user", "")).lower() not in ("localsystem", "nt authority\\system", "system", "")
+                             or ":" in program(r.get("command")) and odd(program(r.get("command")))
+                             or any(x in str(r.get("command")).lower() for x in SCRIPT)):
             k.add("task", 2, "user %s created scheduled task %s -> %s" % (r.get("subject_user"), r.get("task_name"), r.get("command")))
             k.entries.add(str(r.get("task_name", "")).strip("\\").lower())
         elif ev == 4624 and r.get("logon_type") in (3, 10):
@@ -506,7 +518,12 @@ class Defender:
     def traffic(self, r):
         """Far more going out than coming in: stolen data or remote control, whatever the address is called."""
         ip, sent, got = r.get("id.resp_h"), r.get("orig_bytes") or 0, r.get("resp_bytes") or 0
-        if not ip or inside(ip) or sent < 1000 or sent < 10 * got:
+        if not ip or inside(ip):
+            return
+        both = self.sums[(r.get("id.orig_h"), ip)]
+        both[0] += sent
+        both[1] += got
+        if (sent < 1000 or sent < 10 * got) and not (self.learned and both[0] >= 10000 and both[0] >= 4 * both[1] and len(self.staff_use[ip]) <= 1):
             return
         k = self.case(self.by_ip.get(r.get("id.orig_h")))
         if k:
@@ -521,6 +538,16 @@ class Defender:
         k = self.case(r.get("host")) if WEB_ATTACK.search(asked) else None
         if k:
             k.add("web attack", 1, "%s sent %s %s and got answer %s" % (r.get("remote_ip"), r.get("method"), asked[:120], r.get("status")))
+
+    def scanner(self, r):
+        """The virus scanner's own log: it found something, or somebody switched it off."""
+        k = self.case(r.get("host"))
+        if k is None:
+            return
+        if r.get("event_id") in (1006, 1015, 1116, 1117) or r.get("threats_found"):
+            k.add("scanner alarm", 2, "the virus scanner found something: %s" % clean(json.dumps(r), 200))
+        elif r.get("event_id") in (5001, 5010, 5012, 5013) or any(str(r.get(x, "enabled")).lower() in ("disabled", "off", "false") for x in ("rtp", "tamper_protection")):
+            k.add("protection off", 3, "the virus scanner was switched off: %s" % clean(json.dumps(r), 200))
 
     # ---------- what can be done about a case ----------
     @staticmethod
@@ -766,8 +793,9 @@ class Defender:
                         self.guard(self.traffic, r)
                     self.decide()
                 if n % 3 == 2:
-                    for r in self.guard(self.pull, "weblogs", 300):
-                        self.guard(self.web, r)
+                    kind, use = ("weblogs", self.web) if n % 6 == 2 else ("defender", self.scanner)
+                    for r in self.guard(self.pull, kind, 300):
+                        self.guard(use, r)
                     self.decide()
                 if n % 3 == 0:                          # encrypted, whatever the files are called
                     self.ransom.update(h["id"] for h in self.c.hosts() if h.get("encrypted"))

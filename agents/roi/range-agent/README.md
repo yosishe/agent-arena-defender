@@ -35,7 +35,18 @@ The first nine attacks cost about $1.50 in total, by the score cards.
 **Not tested live:** `extreme` and `stinger`; the current rescue step (Haiku decides, machines isolated in parallel); retries,
 plan B and the dead-model pause. Those are only checked offline.
 
-**Ninth and tenth version (now):**
+**Eleventh version (now): single parts of elad-agent's PR 24, each tested alone.** Offline only, not run live yet.
+
+- **Added:** a program with the name of a Windows part in another folder; commands that weaken the virus scanner, firewall or log; a fake
+  `MsMpEng.exe` or `WerFault.exe` reading lsass; tasks made by SYSTEM that start an odd program; the virus scanner's own log; theft in small
+  or padded pieces.
+- **Result:** 8 of 10 new situations aimed at these parts are beaten, before it was 1. The real Haiku did the same, 3 of 3 times each. The two
+  others are one lone command that weakens the scanner: Haiku sees it and waits for a second sign.
+- **Not worse anywhere:** 99 of 100 made-up attacks, no case in 26,596 normal lines, same actions with all names replaced, same speed.
+- **Left out:** `rare_lineage` and `script arg` (they flagged three healthy machines), and PR 24's reader for the scanner's log, which takes the
+  ordinary "protection is enabled" line for an attack.
+
+**Ninth and tenth version:**
 
 - **100 made-up attacks** (`attacks100.py`), most without Office: 99 beaten. The eighth version with trace-back beat 64. We closed the misses after
   seeing them, so this is not a forecast for unseen attacks. Still missed: crackable login tickets as the only sign.
