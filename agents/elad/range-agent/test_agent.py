@@ -585,6 +585,40 @@ class TestFalseIsolationFixes(unittest.TestCase):
         d.feed("sysmon", [dict(row, image="C:\\Users\\Public\\werfault.exe")])
         self.assertIn("lsass_dump", d.cases["PC1"].signs)
 
+    def test_routine_system_task_and_dll_load_are_not_signs(self):
+        def task(day, cmd):
+            return {"host": "pc-one", "event_id": 4698, "timestamp": day, "subject_user": "LocalSystem",
+                    "task_name": "\\IT\\Update", "command": cmd}
+        def dll(day):
+            return {"host": "pc-one", "event_id": 1, "timestamp": day,
+                    "image": "C:\\Windows\\System32\\rundll32.exe",
+                    "parent_image": "C:\\Program Files\\Microsoft Office\\EXCEL.EXE",
+                    "command_line": "rundll32.exe C:\\Users\\ann\\AppData\\Local\\Temp\\xlhelper.dll,Register"}
+        vendor = "C:\\Program Files\\Zoom\\bin\\ZoomUpdate.exe"
+        old, now = "2026-01-01T10:00:00Z", "2026-01-08T10:00:00Z"
+        d, _ = make_defender(tables={"sysmon": [dll(old)], "eventlog": [task(old, vendor)]})
+        d.learn_routine()
+        d.feed("sysmon", [dll(now)])
+        d.feed("eventlog", [task(now, vendor)])
+        self.assertEqual(d.cases["PC1"].signs, {})
+        d.feed("eventlog", [task(now, "C:\\Users\\Public\\x.exe")])
+        self.assertIn("task", d.cases["PC1"].signs)
+
+    def test_first_login_to_a_widely_used_server_is_not_a_sign(self):
+        def login(src):
+            return {"host": "srv-file", "event_id": 4624, "logon_type": 3, "target_user": "ann",
+                    "ip_address": src, "timestamp": "2026-01-08T10:00:00Z"}
+        d, _ = make_defender()
+        server = d.resolve_host("srv-file")
+        source = d.resolve_host("10.0.0.1")
+        self.assertTrue(server and source)
+        d.feed("eventlog", [login("10.0.0.1")])
+        self.assertIn("rare_auth", d.cases[source].signs)
+        d.cases.clear()
+        d.server_clients[server] = {"10.0.0.%d" % n for n in range(2, 8)}
+        d.feed("eventlog", [login("10.0.0.1")])
+        self.assertNotIn("rare_auth", d.case("10.0.0.1").signs)
+
     def test_campaign_link_does_not_open_a_case(self):
         d, _ = make_defender()
         k = d.case("pc-one")

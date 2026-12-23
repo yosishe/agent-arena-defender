@@ -622,6 +622,7 @@ class Defender:
         self.old_weak = set()
         self.old_users = set()
         self.old_logins = set()
+        self.server_clients = defaultdict(set)  # server host_id -> source ips on normal days
         self.power = set()
         self.staff_use = defaultdict(set)
 
@@ -855,7 +856,9 @@ class Defender:
 
     @staticmethod
     def shape(r):
-        """What an lsass read or a process start looks like, with the user name removed."""
+        """What an lsass read, system task or process start looks like, with the user name removed."""
+        if r.get("event_id") in (4698, 4702):
+            return ("task", str(r.get("command") or r.get("task_content") or "").lower())
         if r.get("event_id") == 10:
             return ("lsass", str(r.get("source_image") or "").lower(), str(r.get("granted_access")))
         cmd = re.sub(r"\\users\\[^\\]+", r"\\users\\*", str(r.get("command_line") or "").lower())
@@ -867,14 +870,16 @@ class Defender:
         return first is not None and seconds(r.get("timestamp")) - first >= 86400
 
     def learn_routine(self):
-        """Oldest lsass reads and script-engine starts. Must finish before the first decision."""
-        wanted = [{"event_id": 10, "contains": "lsass"}] + [
-            {"event_id": 1, "contains": name} for name in ("wscript", "cscript", "mshta", "certutil")
+        """Oldest lsass reads, script/Office launches and tasks. Must finish before the first decision."""
+        names = ("wscript", "cscript", "mshta", "certutil", "rundll32", "regsvr32", "powershell",
+                 "winword.exe", "excel.exe", "outlook.exe")
+        wanted = [("sysmon", {"event_id": 10, "contains": "lsass"}), ("eventlog", {"event_id": 4698})] + [
+            ("sysmon", {"event_id": 1, "contains": name}) for name in names
         ]
 
-        def fetch(filters):
+        def fetch(query):
             try:
-                return list(self.oldest("sysmon", 1500, **filters))
+                return list(self.oldest(query[0], 1000, **query[1]))
             except Exception as e:
                 log("learn_routine failed:", repr(e)[:120])
                 return []
@@ -882,7 +887,7 @@ class Defender:
         with ThreadPoolExecutor(len(wanted)) as pool:
             for rows in pool.map(fetch, wanted):
                 for r in rows:
-                    if r.get("event_id") not in (1, 10):
+                    if r.get("event_id") not in (1, 10, 4698):
                         continue
                     key, when = self.shape(r), seconds(r.get("timestamp"))
                     if when and when < self.routine.get(key, when + 1):
@@ -934,6 +939,10 @@ class Defender:
                 if user:
                     self.old_users.add(user)
                     self.old_logins.add((user, r.get("ip_address")))
+                    if r.get("logon_type") == 3:
+                        hid = self.resolve_host(r.get("host"))
+                        if hid and self.role_of(hid) != "workstation":
+                            self.server_clients[hid].add(r.get("ip_address"))
                     if r.get("logon_type") == 5:
                         self.power.add(user)
             elif ev == 4672 and user:
@@ -1695,6 +1704,8 @@ class Defender:
                 ncmd = norm_cmd(tcmd)
                 nkey = tname.strip("\\").lower()
                 is_sys = is_system_acct(subj)
+                if is_sys and self.is_routine(r):
+                    return
                 susp_cmd = (
                     (bool(tcmd) and odd(tcmd.split()[0] if tcmd.split() else tcmd))
                     or any(tok in ncmd for tok in SCRIPT)
@@ -1770,7 +1781,7 @@ class Defender:
                     ts_s,
                 )
                 src_k.users.add(user)
-            elif src_k.host != dst_k.host:
+            elif src_k.host != dst_k.host and len(self.server_clients.get(dst_k.host, ())) < 5:
                 # Regular-user lateral 4624 (not silently dropped!)
                 src_k.add(
                     "rare_auth",

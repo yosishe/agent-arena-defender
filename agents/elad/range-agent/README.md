@@ -40,6 +40,13 @@ Single-file, Python 3.9+ stdlib-only (< 256 KB) autonomous defender running on `
 - **`offline` (replay of that same run, real Haiku, 3 tries):** workstation isolations 16 -> 1 (the infected one). The fixes were designed on this run, so this does not show they hold on another world. No live run since.
 - **Trade-off:** an attack that copies an everyday `lsass` read or script command exactly is no longer flagged by that event.
 
+## Second round of false-isolation fixes (after tag `elad-agent-70.8`)
+
+- **Measured (live, `2151455`):** 70.8, attacker evicted, 4 healthy workstations isolated.
+- **Changed:** routine learning also covers `rundll32`, `regsvr32`, PowerShell, Office child processes and system-created tasks; a regular user's first login to a server already used by 5+ sources is not a sign.
+- **`offline` (replay, real Haiku):** on that run's world only the infected workstation is isolated (3 of 3); same on the earlier 43.2 world. Designed on these runs; no live run since. The extra learning queries' effect on speed and query score is not measured.
+- **Trade-off:** a stolen regular login to a busy server, or an exact copy of an everyday launch or system task, is no longer flagged by that event.
+
 ## How to Run
 
 ### Offline Unseen-Attack Benchmark (Zero API Keys, Zero Range Calls)
