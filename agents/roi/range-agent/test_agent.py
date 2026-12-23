@@ -614,6 +614,7 @@ class Test(unittest.TestCase):
         at = {"timestamp": "2026-12-23T12:00:00Z", "host": "dc-one"}
         for held, weight in ((False, 2), (True, 3)):
             d = defender({"options": [], "why": ""})
+            d.old_logins.add(("boss", "10.0.0.1"))
             d.security(dict(at, event_id=4624, target_user="boss", logon_type=10, ip_address="10.0.0.1"))
             d.sysmon(dict(at, event_id=1, image=PS, parent_image="C:\\Windows\\explorer.exe", command_line="x", process_id=5, user="boss"))
             if held:
@@ -646,6 +647,34 @@ class Test(unittest.TestCase):
             d = defender({"options": [], "why": ""})
             d.sysmon(dict(at, command_line=cmd))
             self.assertEqual("command" in d.case("pc-two").signs, sign, cmd)
+
+    def test_a_first_remote_desktop_from_a_machine_counts_fully(self):
+        d = defender({"options": [], "why": ""})
+        at = {"timestamp": "2026-12-23T12:00:00Z", "host": "dc-one"}
+        d.security(dict(at, event_id=4624, target_user="ann", logon_type=10, ip_address="10.0.0.1"))
+        d.sysmon(dict(at, event_id=1, image=PS, parent_image="C:\\Windows\\explorer.exe", command_line="x", process_id=5, user="ann"))
+        d.decide()
+        self.assertEqual(d.cases["DC01"].signs["desktop shell"][0], 3)
+
+    def test_the_windows_log_of_started_programs_is_read_too(self):
+        d = defender({"options": [], "why": ""})
+        line = {"timestamp": "2026-12-23T12:00:00Z", "host": "pc-two", "event_id": 4688, "new_process_name": PS, "new_process_id": 7,
+                "parent_process_name": "C:\\Windows\\System32\\inetsrv\\w3wp.exe", "creator_process_id": 3, "command_line": "powershell dir", "subject_user": "svc"}
+        d.security(line)
+        k = d.case("pc-two")
+        self.assertIn("strange shell", k.signs)
+        first = k.seen[7] = 1.0
+        d.security(line)                            # the same start again changes nothing
+        self.assertEqual(k.seen[7], first)
+
+    def test_windows_itself_is_never_offered_to_stop(self):
+        d = defender({"options": [], "why": ""})
+        k = d.case("dc-one")
+        k.add("group policy", 3, "x")
+        k.add("injection", 3, "x")
+        k.pids.update({4: "system", 600: "lsass.exe", 700: "powershell.exe"})
+        offered = {o[1][1] for _, opts in d.options() for o in opts if o[0] == "kill_process"}
+        self.assertEqual(offered, {700})
 
     def test_odd_answers_do_nothing(self):
         d = defender({"options": [99, "x", -3], "why": ""})

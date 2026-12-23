@@ -28,6 +28,7 @@ BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe",
 OFFICE = {"winword.exe", "excel.exe", "outlook.exe", "powerpnt.exe", "onenote.exe", "acrord32.exe", "acrobat.exe"}
 SCRIPT = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe",
           "certutil.exe", "bitsadmin.exe", "msbuild.exe", "installutil.exe", "regasm.exe", "odbcconf.exe", "wmic.exe", "msiexec.exe"}
+CORE = {"system", "lsass.exe", "services.exe", "csrss.exe", "smss.exe", "wininit.exe", "winlogon.exe"}     # stopping these stops the machine
 REMOTE_PARENT = {"wmiprvse.exe", "wsmprovhost.exe", "psexesvc.exe", "winrshost.exe", "mmc.exe", "dllhost.exe"}
 USUAL_PARENT = {"explorer.exe", "svchost.exe", "services.exe", "taskeng.exe", "taskhostw.exe", "userinit.exe", "gpscript.exe"} | OFFICE | SCRIPT
 COMMON = set("tmp doc docx xls xlsx ppt pptx dmp pdf txt log xml json dat lnk jpg jpeg png gif bmp heic svg csv zip rar 7z gz tar bak old mp3 mp4 mov avi wav msg eml pst ost "
@@ -180,8 +181,10 @@ class Case:
         self.users = set()
         self.isolated = False
         self.seen = {}                  # pid -> when we first saw it start
-        self.desktops = {}              # account -> when it last logged in here by remote desktop, and from which machine
+        self.desktops = {}              # account -> last remote desktop login here: when, from which machine, for the first time?
         self.shells = {}                # pid -> (account, program, start) of command windows opened by hand
+        self.tools = {}                 # pid -> the same for every script tool, however it was started
+        self.starts = set()             # (pid, program) already read, from either log
         self.remote_at = 0              # when we last saw a program started remotely
 
     def add(self, name, weight, text):
@@ -347,6 +350,8 @@ class Defender:
             if inside(ip):
                 if odd(r.get("image")) and str(r.get("image")).lower() != DEFENDER and self.by_ip.get(ip, k.host) != k.host:
                     k.add("inside contact", 1, "%s, a program outside the usual folders, contacted another machine inside (%s port %s)" % (r.get("image"), ip, port))
+                if port in ADMIN_PORTS and ip != r.get("source_ip") and pid in k.implants and img in SCRIPT and "remote start" in k.signs:
+                    k.add("onward", 2, "%s, which was itself started from another machine, went on to a third one (%s port %s)" % (img, ip, port))
                 if port in ADMIN_PORTS and ip != r.get("source_ip"):
                     t = self.reach[(k.host, pid)]
                     t.add(ip)
@@ -394,9 +399,12 @@ class Defender:
             parent, cmd = base(r.get("parent_image")), str(r.get("command_line", ""))
             path = str(r.get("image", "")).lower()
             k.seen[pid] = time.time()
-            odd_place, parent_odd = odd(path), odd(r.get("parent_image"))
+            k.starts.add((pid, img))
+            odd_place, parent_odd = odd(path), bool(r.get("parent_image")) and odd(r.get("parent_image"))
             if odd_place:
                 k.started[pid] = path
+            if img in SCRIPT:
+                k.tools[pid] = (user, img, self.when(r))
             if parent == "explorer.exe" and img in SCRIPT:
                 k.shells[pid] = (user, img, self.when(r))
             if parent in REMOTE_PARENT and (odd_place or img in SCRIPT):
@@ -428,7 +436,8 @@ class Defender:
             if re.search(r"-enc|frombase64|downloadstring|invoke-webrequest|iwr |bitstransfer|-w(indowstyle)? hidden|vssadmin|shadowcopy|wevtutil +cl|"
                          r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|reg(\.exe)? +save|ntds|"
                          r"wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1|"
-                         r"ssh(\.exe)?\"? .*-[a-z]*[RD] ?\S*\d|(ngrok|cloudflared|chisel|code(-tunnel)?)(\.exe)?\"? .*(tunnel|tcp|client)", cmd, re.I):
+                         r"(^|[\\/\s\"])(ssh(\.exe)?\"?\s(.*\s)?-(?-i:[a-zA-Z]*[RD])\s?\S*\d|(ngrok|cloudflared|chisel)(\.exe)?\"?\s.*(tunnel|tcp|client)|"
+                         r"code(-tunnel)?(\.exe)?\"?\s+tunnel\b)", cmd, re.I):
                 if parent == "explorer.exe" and LISTING.match(cmd.strip()):
                     k.add("listing", 1, "a user at this machine ran: %s" % cmd)         # ordinary staff do this too
                 else:
@@ -561,9 +570,10 @@ class Defender:
         held = {d[1] for d in self.done if d[0] in ("isolate", "kill_process")} | sure
         for k in self.cases.values():
             for pid, (user, img, t) in list(k.shells.items()):
-                at, source = k.desktops.get(user, (0, None))
+                at, source, new = k.desktops.get(user, (0, None, False))
                 if 0 <= t - at <= 60:
-                    k.add("desktop shell", 3 if source in held else 2, "%s opened %s just after a remote desktop login from %s" % (user, img, source or "elsewhere"))
+                    k.add("desktop shell", 3 if source in held or new else 2, "%s opened %s just after a remote desktop login from %s%s" % (
+                        user, img, source or "elsewhere", ", which this account never used before" if new else ""))
                     k.pids[pid] = k.implants[pid] = img
         for k in list(self.cases.values()):
             if "remote start" in k.signs:
@@ -576,6 +586,12 @@ class Defender:
 
     def security(self, r):
         ev = r.get("event_id")
+        if ev == 4688:                              # the Windows log of started programs: mostly other ones than Sysmon shows
+            k = self.case(r.get("host"))
+            if k and (r.get("new_process_id"), base(r.get("new_process_name"))) not in k.starts:
+                self.sysmon(dict(r, event_id=1, image=r.get("new_process_name"), parent_image=r.get("parent_process_name"), user=r.get("subject_user", ""),
+                                 process_id=r.get("new_process_id"), parent_process_id=r.get("creator_process_id")))
+            return
         if ev == 4624 and r.get("logon_type") in (3, 10) and self.by_ip.get(r.get("ip_address")):
             self.last_login[r.get("target_user")] = r["ip_address"]
         ip = str(r.get("ip_address") or "")
@@ -593,7 +609,8 @@ class Defender:
         if k is None:
             return
         if ev == 4624 and r.get("logon_type") == 10:
-            k.desktops[r.get("target_user")] = self.when(r), self.by_ip.get(r.get("ip_address"))
+            new = (r.get("target_user"), r.get("ip_address")) not in self.old_logins
+            k.desktops[r.get("target_user")] = self.when(r), self.by_ip.get(r.get("ip_address")), new
         if ev == 4720:
             u = r.get("target_user", "")
             self.backdoors[u] = "%s was created by %s on %s" % (u, r.get("subject_user"), r.get("host"))
@@ -635,6 +652,9 @@ class Defender:
                 src.add("password copy", 3, "%s asked the domain controller to hand over all passwords" % user)
         elif ev in (5136, 5137):
             k.add("group policy", 3, "%s changed group policy %s" % (r.get("subject_user"), r.get("object_dn")))
+            for pid, (user, img, t) in k.tools.items():
+                if user == r.get("subject_user") and 0 <= self.when(r) - t <= 600:
+                    k.pids[pid] = img
 
     def traffic(self, r):
         """Far more going out than coming in: stolen data or remote control, whatever the address is called."""
@@ -726,7 +746,7 @@ class Defender:
             else:
                 since = {pid: img for pid, img in k.pids.items() if cleaned and k.seen.get(pid, 0) > cleaned}
                 for pid, img in ({**k.pids, **k.implants} if plan_b or not k.implants else {**k.implants, **since}).items():
-                    if pid and img not in OFFICE:
+                    if pid and pid != 4 and img not in OFFICE and (img not in CORE or "false name" in k.signs):
                         opts.append(("kill_process", (hid, pid), "stop %s, process %s" % (img, pid)))
                 for art, name in self.artifacts(hid, k):
                     opts.append(("remove_persistence", (hid, art), "remove startup entry %s" % name))
@@ -769,7 +789,7 @@ class Defender:
                 self.usual = self.usual or {e for e, there in on.items() if len(there) > len(pages) / 2}
                 planted = defaultdict(list)
                 for e, there in on.items():
-                    if e not in self.usual and len(there) <= 4:
+                    if e not in self.usual and (len(there) <= 4 or len(there) <= len(pages) / 2 and (odd(program(e[2])) or base(program(e[2])) in SCRIPT)):
                         for h, found in there.items():
                             planted[h] += found
                 self.planted = dict(planted)

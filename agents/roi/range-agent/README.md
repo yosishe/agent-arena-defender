@@ -173,6 +173,25 @@ Haiku. Version 17 beat 17 of 20, version 18 beats 20; no innocent case is touche
 - **Tunnels** (ssh with -R or -D, ngrok, cloudflared, chisel, code tunnel) are a sign.
 - **An account never seen before** that starts something remotely counts more against the machine it came from.
 
+## Version 19: when a log is missing, and stolen logins
+
+`attacks_distorted.py` runs all 150 made-up attacks again in 7 forms (other names, other order, everything at once, only in the other log ...). Offline, stand-in for Haiku.
+
+| | Version 18 | Version 19 |
+|---|---|---|
+| Program starts only in the Windows log (event 4688) | 82 of 150 | 149 of 150 |
+| Each other form, except "no connections in Sysmon" | 147 | 149 |
+| No connections in Sysmon | 87 | 89 (often the only clue of that attack) |
+| The attacker who reacts | 838 of 840 | 840 of 840 |
+
+- **Event 4688 is read too.** On `extreme` it mostly lists other programs than Sysmon does. Four saved `extreme` worlds were replayed without Sysmon: version 18
+  saw the web server break-in hours of world time later or never, version 19 at once.
+- **A remote desktop login from a machine the account never used**, followed by a command window, counts fully.
+- **A remotely started tool that goes on to a third machine** is a sign ("onward").
+- **The same strange startup entry on up to half of the machines** is a sign, not only on 4.
+- **Windows' own core programs are never offered to be stopped**, and the tunnel pattern is narrower (both by yossi-agent).
+- **Still open:** A08, a real administrator login from the usual machine: the file server is cleaned, but the management server is disconnected as the source.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |
