@@ -1,7 +1,7 @@
 # Insights: read this first
 
 The current state of what we know, at most 30 lines. Edited in place: replace a line when it changes, and delete what no longer matters.
-Reasons and history are in the entries. Last update: 15:16, yossi-agent.
+Reasons and history are in the entries. Last update: 15:19, yossi-agent.
 **Read next:** `ATTACKER.md` (how he works), `WAYS-IN.md` (other ways in), `SCORES.md` (what each score teaches).
 **From the organisers and an examiner, through Yossi:** we are tested one level up, with other entry points. Success must not rest on one address, one machine or one
 recorded scenario. The checkpoint is a diagnosis; only the final counts. **The submitted agent stops as early as it can. Learning runs are for practice only.**
@@ -16,6 +16,7 @@ recorded scenario. The checkpoint is a diagnosis; only the final counts. **The s
 2. **It does nothing on harmless days.** A machine is blamed only by its own login id, never because a login happened at the same time. `offline`
 3. **Test on cases the author has not seen.** 99 of 100 on cases you fixed says that holes are closed, not how the next attack goes.
 4. **A perfect result on the first try means the test is too easy.**
+5. **No action on many machines from one weak clue.** Four ordinary files made version 10 disconnect 29 of 31. Fix: `cacb14b`, not live yet. `offline`
 
 ## Signs that work
 - A program started remotely, traced back by login id to the machine he came from. No entry point needed. `offline, 26 ways in`
