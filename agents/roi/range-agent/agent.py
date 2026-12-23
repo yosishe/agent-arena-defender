@@ -389,10 +389,10 @@ class Defender:
             if odd_place:
                 k.started[pid] = path
             if parent in REMOTE_PARENT and (odd_place or img in SCRIPT):
-                k.add("remote start", 3, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
+                k.add("remote start", 3 if odd_place else 2, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
                 k.pids[pid] = k.implants[pid] = img
                 k.users.add(user)
-                self.remote.append((r.get("host"), r.get("logon_id"), self.when(r), user))
+                self.remote.append((r.get("host"), r.get("logon_id"), self.when(r), user, odd_place))
                 self.came_from(self.remote[-1:], self.logins[-3000:])
             elif parent in OFFICE and img in SCRIPT:
                 k.add("office script", 1, "%s started %s: %s" % (parent, img, cmd))
@@ -517,13 +517,15 @@ class Defender:
 
     def came_from(self, remote, logins):
         """A program was started remotely: the login behind it names the machine the attacker sits on, however he got in there."""
-        for host, logon, t, user in remote:
+        for host, logon, t, user, planted in remote:
             for h, lid, lt, ip, who in logins:
                 if h != host or self.by_ip.get(ip) == self.by_name.get(str(host).lower()) or not (lid == logon if logon else who == user and t and lt and abs(lt - t) <= 60):
                     continue
                 src = self.case(self.by_ip.get(ip))
                 if src:
-                    src.add("source of attack", 4, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
+                    there = self.case(host)          # a Windows tool started remotely is also how administrators work
+                    sure = planted or there and any(w >= 2 and n != "remote start" for n, (w, _) in there.signs.items())
+                    src.add("source of attack", 4 if sure else 1, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
 
     def security(self, r):
         ev = r.get("event_id")
@@ -665,7 +667,7 @@ class Defender:
                 for art, name in self.artifacts(hid, k):
                     opts.append(("remove_persistence", (hid, art), "remove startup entry %s" % name))
             opts = [o for o in opts if (o[0],) + o[1] not in self.done and (o[0],) + o[1] not in self.rejected]
-            if not opts and not plan_b and "source of attack" in k.signs and len(k.signs) >= 2 and not self.is_dc(h) and not any(d[1:2] == (hid,) or d[0] == "block_ioc" and d[1] in k.c2 for d in self.done):
+            if not opts and not plan_b and k.signs.get("source of attack", (0,))[0] >= 4 and len(k.signs) >= 2 and not self.is_dc(h) and not any(d[1:2] == (hid,) or d[0] == "block_ioc" and d[1] in k.c2 for d in self.done):
                 # the attack comes from this server, but it shows no program to stop: a stolen login. Nothing else ends that
                 opts = [("isolate", (hid,), "disconnect this server from the network (ends the attacker's hold here; its users lose it, so only if it is really the source)")]
             if opts:
