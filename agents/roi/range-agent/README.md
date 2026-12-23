@@ -146,6 +146,15 @@ Haiku: version 13 beat 11, version 14 beat 16, version 15 beats 22. Left open: a
 - **Installed programs** that save many files of their own kind no longer count as ransomware, and browsers on a popular site are no remote control.
 - **The page check** compares name and program, so a known name with another program behind it is found as well.
 
+## Version 16: administrators at work, and a faster start
+
+27 of the 30 harder attacks, all 100 older ones, 32 innocent days with 3 touched (all in the 12 hard ones).
+
+- **Ordinary administration** (Windows tools started remotely, a task, a service, up to 5 machines contacted) is no question by itself and no longer makes
+  other machines suspicious. It counts as soon as it comes from a machine that is held for certain, or a program from an unusual folder is involved.
+- **A command window right after a remote desktop login** by the same account is a new sign (T1021.001): the attacker sits at the keyboard.
+- **Faster start:** the page check of all machines waits for the first look at the logs. In version 15 it delayed that look to 4 to 7 seconds.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

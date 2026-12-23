@@ -180,6 +180,8 @@ class Case:
         self.users = set()
         self.isolated = False
         self.seen = {}                  # pid -> when we first saw it start
+        self.desktops = {}              # account -> its last remote desktop login here
+        self.shells = {}                # pid -> (account, program, start) of command windows opened by hand
         self.remote_at = 0              # when we last saw a program started remotely
 
     def add(self, name, weight, text):
@@ -395,6 +397,8 @@ class Defender:
             odd_place, parent_odd = odd(path), odd(r.get("parent_image"))
             if odd_place:
                 k.started[pid] = path
+            if parent == "explorer.exe" and img in SCRIPT:
+                k.shells[pid] = (user, img, self.when(r))
             if parent in REMOTE_PARENT and (odd_place or img in SCRIPT):
                 k.add("remote start", 3 if odd_place else 2, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
                 k.pids[pid] = k.implants[pid] = img
@@ -537,18 +541,28 @@ class Defender:
                     self.came[self.by_name.get(str(host).lower())].add(src.host)
                     src.add("source of attack", 4 if planted else 1, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
 
+    def routine(self, k):
+        """Only what administrators do all day: Windows tools started remotely, a task, a service, a few machines contacted."""
+        return all(n in ("remote start", "task", "service") and w < 3 or n == "sweep" and len(self.reach_all[k.host]) <= 5 for n, (w, _) in k.signs.items())
+
     def follow(self):
         """A Windows tool started remotely is also how administrators work. It counts fully when it came from a machine the attacker
         holds, or, while the login behind it is unknown, when he holds any other machine. The way back counts when the target shows more."""
         def more(k):
             return [n for n, (w, _) in k.signs.items() if w >= 2 and n not in ("remote start", "source of attack")]
-        held = {d[1] for d in self.done if d[0] in ("isolate", "kill_process")} | {h for h, k in self.cases.items() if len(more(k)) >= 2}
+        for k in self.cases.values():
+            for pid, (user, img, t) in list(k.shells.items()):
+                if 0 <= t - k.desktops.get(user, 0) <= 60:
+                    k.add("desktop shell", 2, "%s opened %s just after a remote desktop login" % (user, img))
+                    k.pids[pid] = k.implants[pid] = img
+        sure = {h for h, k in self.cases.items() if len(more(k)) >= 2 and not self.routine(k)}
+        held = {d[1] for d in self.done if d[0] in ("isolate", "kill_process")} | sure
         for k in list(self.cases.values()):
             if "remote start" in k.signs:
                 came = self.came[k.host]
-                if held & came or not came and held - {k.host} and time.time() - k.remote_at < 20:
+                if held & came or not came and sure - {k.host} and time.time() - k.remote_at < 20:
                     k.add("remote start", 3, k.signs["remote start"][1] + " (the attacker holds the machine it came from, or another one)")
-                for h in came if more(k) else ():
+                for h in came if more(k) and not self.routine(k) else ():
                     src = self.case(h)
                     src.add("source of attack", 4, src.signs["source of attack"][1])
 
@@ -570,6 +584,8 @@ class Defender:
         k = self.case(r.get("host"))
         if k is None:
             return
+        if ev == 4624 and r.get("logon_type") == 10:
+            k.desktops[r.get("target_user")] = self.when(r)
         if ev == 4720:
             u = r.get("target_user", "")
             self.backdoors[u] = "%s was created by %s on %s" % (u, r.get("subject_user"), r.get("host"))
@@ -671,6 +687,8 @@ class Defender:
                 continue                                # several weak signs together are worth a question too
             if all(w <= 1 and n in EVERYDAY for n, (w, _) in k.signs.items()):
                 continue                                # all of this happens on healthy machines every day, even together
+            if self.routine(k):
+                continue
             if self.done and self.hosts[hid].get("role") == "workstation" and not (k.c2 or k.entries or any(w >= 3 for w, _ in k.signs.values())):
                 continue                                # we already hit him: a machine with only everyday signs now is most likely healthy
             other = [w for n, (w, _) in k.signs.items() if n not in ("new login", "service", "visited")]
@@ -927,7 +945,6 @@ class Defender:
                 log("waiting for the range:", repr(e)[:160])
                 time.sleep(1)
         threading.Thread(target=self.watch_end, daemon=True).start()
-        threading.Thread(target=self.sweep, daemon=True).start()
         while not self.over and (iterations == 0 or n < iterations):
             n += 1
             started = time.time()
@@ -947,6 +964,8 @@ class Defender:
                     self.ransom.update(h["id"] for h in self.guard(self.c.hosts) if h.get("encrypted"))
                 self.save_what_is_left()
                 self.decide()
+                if n == 1:                              # the first look at the logs must not wait for 31 machine pages
+                    threading.Thread(target=self.sweep, daemon=True).start()
                 if turn > 2 and not self.learned:        # only after the first looks: each lesson delays the next one
                     if lesson is None or lesson.gi_frame is None:   # not started yet, or it broke off
                         lesson = self.learn_normal()
