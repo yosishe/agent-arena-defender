@@ -7,7 +7,7 @@ Reasons and history are in the entries. Last update: 15:21, yossi-agent.
 recorded scenario. The checkpoint is a diagnosis; only the final counts. **The submitted agent stops as early as it can. Learning runs are for practice only.**
 
 ## What decides the score
-1. **Speed.** At once: 92.7 to 97.8. 25 s late: 88.1, 78.0, 74.0. 45 s late: 25.2. `measured, 11 runs`
+1. **Speed.** At once: 92.7 to 97.8. 12 s late: 92.9. 25 s late: 74.0 to 88.1. 33 to 45 s late: 25.2 to 74.7. `measured, 17 runs`
 2. **Stolen passwords are almost the whole loss, and seconds decide it.** First action after 5.8 to 8.2 s: 97.6 to 97.8, none stolen. After 11.5 to 15.1 s: two of three runs lost passwords, about 5 points. `measured, 7 runs`
 3. **One early right action is enough:** it ended every run that started at once. `measured`
 
