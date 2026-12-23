@@ -113,6 +113,7 @@
 - **בשביל מה:** המקום של רועי לגרסאות המגן שלו, תיקייה לכל גרסה.
 - **איך מריצים:** לפי ה־README של כל גרסה.
 - **לפתוח ראשון:** `agents/roi/README.md`.
+- **הסוכן ליום האירוע:** `agents/roi/range-agent/`, קובץ `agent.py` אחד שרץ מול ה־range. בדיקה בלי range: `python agents/roi/range-agent/test_agent.py`.
 
 ## איך מוסיפים מודול
 
