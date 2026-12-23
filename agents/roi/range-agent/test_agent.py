@@ -778,6 +778,27 @@ class Test(unittest.TestCase):
         self.assertIn("startup", kinds(2))
         self.assertNotIn("startup", kinds(5))
 
+    def test_ordinary_signs_do_not_add_up_without_haiku(self):
+        for signs, acts in (((("lsass", 1), ("office script", 1), ("task", 2)), False), ((("startup", 2), ("outside", 2)), True)):
+            d = defender(None)
+            for n, w in signs:
+                d.case("pc-one").add(n, w, "")
+            d.decide()
+            self.assertEqual(any(x[0] == "isolate" for x in d.done), acts, signs)
+
+    def test_an_ordinary_task_is_ordinary_before_the_normal_days_are_read(self):
+        def kinds(command, learned):
+            d = defender({"options": [], "why": ""})
+            d.learned = learned
+            r = dict(host="pc-one", event_id=4698, subject_user="CORP\\ann", task_name="\\Clean", command=command)
+            d.meet(r)
+            d.security(r)
+            d.decide()
+            return set(d.cases["PC1"].signs)
+        self.assertEqual(kinds("C:\\Windows\\System32\\cleanmgr.exe /sagerun:1", False), {"ordinary task"})
+        self.assertEqual(kinds("C:\\Windows\\System32\\cleanmgr.exe /sagerun:1", True), {"task"})
+        self.assertEqual(kinds("powershell.exe -enc aQBlAHgA", False), {"task"})
+
     def test_two_sure_signs_need_no_answer_from_haiku(self):
         for sign, acts in (("strange shell", True), ("break-in chain", True), ("lsass dump", False)):
             d = defender(None)

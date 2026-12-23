@@ -275,6 +275,17 @@ distorted in four ways 149 each; 26,596 ordinary log lines cause nothing. `mute.
 disconnected in all, 4 to 5 of 40 innocent days touched (version 24: 143 to 144, 4 to 5, 4 to 8).
 Real Haiku, one pass, on 26: 19 of 20 and 29 of 30 (version 24: 18 and 28), 3 innocent cases touched. One pass each, so it may be chance.
 
+Version 27 live on the new level (one run, 17:51): **97.6**, through a workstation; the break-in chain made it act at 7.2 s; nothing wrong.
+
+## Version 28: ordinary tasks in the first seconds
+
+In that run three healthy or not yet attacked machines carried a full "task" sign, because the agent had not yet read what is normal here;
+one more sign would have disconnected a healthy one. Now a new task with an ordinary Windows tool and nothing suspicious in its command is an
+everyday sign from the start. Without an answer from Haiku, everyday signs no longer add up to a disconnect (condition written by Yosi's
+agent, which found 4 healthy machines marked in 18 saved worlds and none with it). All the checks listed for 27 give the same results on 28, `noisy.py` and the distorted attacks included (these two before Yosi's
+condition was added, which only matters without an answer); the real Haiku was not repeated. On eight saved worlds with both noises nothing is touched on the harmless day, and at the attack only machines
+in his path, except in the undefended world where the encryption spreads. Not yet played live.
+
 ## What the attacker did in the recorded, undefended run (about one minute to the first encryption)
 
 | Step | What the logs showed |

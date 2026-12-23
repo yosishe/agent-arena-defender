@@ -358,6 +358,12 @@ class Defender:
             self.cases[hid] = Case(hid, self.common)
         return self.cases[hid]
 
+    @staticmethod
+    def sure(k):
+        """Enough to act without Haiku: ordinary signs do not add up."""
+        return bool(k.signs.keys() & {"strange shell", "break-in chain"}) or k.strong() and (
+            any(n in RARE and w >= 3 for n, (w, _) in k.signs.items()) or sum(n not in EVERYDAY for n in k.signs) >= 2)
+
     def everywhere(self, path):
         """Software that is rolled out to the company; he plants a program on a machine or two at a time."""
         return len(self.spread[path]) >= 5 and not program(path).startswith("powershell") and base(path) not in SCRIPT
@@ -945,7 +951,7 @@ class Defender:
         if self.ransom:
             return
         for h, k in self.cases.items():         # a task with a tool that others here make tasks with too is everyday work
-            if "task" in k.signs and self.made[h] and all(self.everywhere(t[:-1]) if t[-1:] == "|" else len(self.tasks[t]) >= 3 for t in self.made[h]):
+            if "task" in k.signs and self.made[h] and all(self.everywhere(t[:-1]) if t[-1:] == "|" else len(self.tasks[t]) >= (3 if self.learned else 1) for t in self.made[h]):
                 k.add("ordinary task", 1, k.signs.pop("task")[1])
             if "startup" in k.signs and self.wrote[h] and all(map(self.everywhere, self.wrote[h])):
                 k.add("ordinary entry", 1, k.signs.pop("startup")[1])
@@ -1008,7 +1014,7 @@ class Defender:
         t = time.time()
         a = self.ask("Already done: %s\n\n%s\nWhich options should be carried out now?" % (clean(done, 900), "\n".join(lines)))
         if a is None:
-            pick = [i for i, k in enumerate(owner) if (k.strong() or k.signs.keys() & {"strange shell", "break-in chain"} if k else "then added to" in self.backdoors[table[i][1][0]])]
+            pick = [i for i, k in enumerate(owner) if (self.sure(k) if k else "then added to" in self.backdoors[table[i][1][0]])]
             log("acting without Haiku on cases with several signs:", len(pick), "options")
         else:
             pick = [i - 1 for i in a["options"] if isinstance(i, int) and 1 <= i <= len(table)]
