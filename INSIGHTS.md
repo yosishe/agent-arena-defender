@@ -14,9 +14,8 @@ recorded scenario. The checkpoint is a diagnosis; only the final counts. **The s
 ## Rules for every new version
 1. **It passes with all names and addresses replaced** (`renamed.py`, branch `yossi/range-agent`). This found that `d05483c` knew the file server only by its name. `offline`
 2. **It does nothing on harmless days.** A machine is blamed only by its own login id, never because a login happened at the same time. `offline`
-3. **Test on cases the author has not seen.** 99 of 100 on cases you fixed says that holes are closed, not how the next attack goes.
-4. **A perfect result on the first try means the test is too easy.**
-5. **No action on many machines from one weak clue.** Four ordinary files made version 10 disconnect 29 of 31. Fix: `cacb14b`, not live yet. `offline`
+3. **Test on cases the author has not seen.** 99 of 100 on cases you fixed says that holes are closed, not how the next attack goes. A perfect result on the first try means the test is too easy.
+4. **No action on many machines from one weak clue.** Four ordinary files made version 10 disconnect 29 of 31. Fix: `cacb14b`, not live yet. `offline`
 
 ## Signs that work
 - A program started remotely, traced back by login id to the machine he came from. No entry point needed. `offline, 26 ways in`
