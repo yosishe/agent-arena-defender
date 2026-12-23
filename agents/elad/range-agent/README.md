@@ -33,6 +33,13 @@ Single-file, Python 3.9+ stdlib-only (< 256 KB) autonomous defender running on `
   - Runs `decide()` before ransomware handling; ignores `.bak`/`.gz`/`.zip`/`.part`/`README.txt`; never isolates DC or blindly isolates File Server; Haiku-governed containment for remaining workstations.
   - Tuple-disambiguated `remove_persistence` `(kind, name, norm_cmd)`, live host-page PID fallback when `k.implants` is empty, active C2 `block_ioc`, post-clean verification (`timestamp > cleaned_ts`) with re-escalation, transient `408/429/5xx` retries, `403` workstation Plan-B fallback, and Haiku outage backoff.
 
+## False-isolation fixes
+
+- **Measured (live, `1804041`):** 43.2/100, attacker evicted, 13 healthy workstations isolated.
+- **Changed:** Defender rows are judged by values, not field names; `lsass` reads and script-engine launches seen on earlier days are ignored (learned before the first decision); WerFault's own `lsass.dmp` is not a sign; a campaign link alone never opens a case.
+- **`offline` (replay of that same run, real Haiku, 3 tries):** workstation isolations 16 -> 1 (the infected one). The fixes were designed on this run, so this does not show they hold on another world. No live run since.
+- **Trade-off:** an attack that copies an everyday `lsass` read or script command exactly is no longer flagged by that event.
+
 ## How to Run
 
 ### Offline Unseen-Attack Benchmark (Zero API Keys, Zero Range Calls)

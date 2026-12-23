@@ -112,13 +112,15 @@ class FakeRange:
                 return CLEAN_WS_PAGE if h["role"] == "workstation" else CLEAN_SRV_PAGE
         return CLEAN_WS_PAGE
 
-    def logs(self, kind, since=None, until=None, offset=0, limit=1000, count_only=False, event_id=None):
+    def logs(self, kind, since=None, until=None, offset=0, limit=1000, count_only=False, event_id=None, contains=None):
         self.log_calls.append((kind, since, offset, limit, count_only, event_id))
         if kind in self._unsupported:
             raise _StubRangeError("GET /logs/%s -> HTTP 404" % kind)
         rows = list(self._tables.get(kind, []))
         if event_id is not None:
             rows = [r for r in rows if r.get("event_id") == event_id]
+        if contains:
+            rows = [r for r in rows if contains.lower() in str(r).lower()]
         if since:
             rows = [r for r in rows if str(r.get("timestamp", "")) >= since]
         if until:
@@ -543,6 +545,54 @@ class TestFamily7UnreadSourceTripwires(unittest.TestCase):
         self.assertIn("fw_rare_out", d2.cases["SRV-WEB"].signs)
 
 
+class TestFalseIsolationFixes(unittest.TestCase):
+    def test_healthy_defender_rows_are_not_signs_but_disabled_protection_is(self):
+        d, _ = make_defender()
+        d.feed("defender", [
+            {"host": "pc-one", "event_id": 1150, "rtp": "enabled", "tamper_protection": "enabled"},
+            {"host": "pc-one", "event_id": 1001, "threats_found": 0},
+        ])
+        self.assertEqual(d.cases["PC1"].signs, {})
+        d.feed("defender", [{"host": "pc-one", "event_id": 1150, "rtp": "disabled"}])
+        self.assertIn("av_tamper", d.cases["PC1"].signs)
+
+    def test_activity_seen_on_earlier_days_is_not_a_sign(self):
+        def rows(day):
+            return [
+                {"host": "pc-one", "event_id": 10, "timestamp": day, "granted_access": "0x1438",
+                 "source_image": "C:\\Windows\\System32\\rundll32.exe",
+                 "target_image": "C:\\Windows\\System32\\lsass.exe"},
+                {"host": "pc-one", "event_id": 1, "timestamp": day,
+                 "image": "C:\\Windows\\System32\\wscript.exe",
+                 "parent_image": "C:\\Program Files\\Microsoft Office\\WINWORD.EXE",
+                 "command_line": "wscript.exe C:\\Users\\ann\\AppData\\Local\\Temp\\docconv.js"},
+            ]
+        d, _ = make_defender(tables={"sysmon": rows("2026-01-01T10:00:00Z")})
+        d.learn_routine()
+        d.feed("sysmon", rows("2026-01-08T10:00:00Z"))
+        self.assertEqual(d.cases["PC1"].signs, {})
+        other = rows("2026-01-08T10:00:00Z")[1]
+        other["command_line"] = "wscript.exe C:\\Users\\Public\\x.js"
+        d.feed("sysmon", [other])
+        self.assertTrue(d.cases["PC1"].signs)
+
+    def test_werfault_crash_dump_is_not_a_sign_but_another_writer_is(self):
+        row = {"host": "pc-one", "event_id": 11, "timestamp": "2026-01-08T10:00:00Z",
+               "target_filename": "C:\\Windows\\Temp\\lsass.dmp"}
+        d, _ = make_defender()
+        d.feed("sysmon", [dict(row, image="C:\\Windows\\System32\\WerFault.exe")])
+        self.assertNotIn("lsass_dump", d.cases["PC1"].signs)
+        d.feed("sysmon", [dict(row, image="C:\\Users\\Public\\werfault.exe")])
+        self.assertIn("lsass_dump", d.cases["PC1"].signs)
+
+    def test_campaign_link_does_not_open_a_case(self):
+        d, _ = make_defender()
+        k = d.case("pc-one")
+        k.add("rare_auth", 1, "lateral", "first login")
+        k.add("campaign_link", 2, "lateral", "shared user")
+        self.assertFalse(d.case_is_open("PC1", k))
+
+
 class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
     def test_5000_rows_per_hour_pull_never_freezes_and_catches_tail_and_late_rows(self):
         # Start with 100 initial rows at 10:00:00..10:01:39
@@ -691,8 +741,11 @@ class TestFamily8StressZeroFPAndHardening(unittest.TestCase):
         k2.add("rare_exec_path", 1, "exec", "single weak sign")
         k2.c2["203.0.113.55"] = "2026-01-01T10:05:00Z"
         opts2 = d.options()
-        self.assertEqual(len(opts2), 1)
+        self.assertEqual(opts2, [])  # a link plus one weak sign is not enough
         self.assertIn("campaign_link", k2.signs)
+        k2.add("command", 2, "exec", "own evidence on this machine")
+        opts2 = d.options()
+        self.assertEqual(len(opts2), 1)
         prompt2 = d.format_case_prompt(k2, opts2[0][1])
         self.assertIn("Campaign context:", prompt2)
 

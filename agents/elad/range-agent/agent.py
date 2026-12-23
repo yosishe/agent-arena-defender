@@ -547,7 +547,8 @@ class Case:
         return sum(v[0] for v in self.active_signs(baseline).values())
 
     def strong(self, baseline):
-        return len(self.buckets(baseline)) >= 2 and self.total_weight(baseline) >= 4
+        own = [v for n, v in self.active_signs(baseline).items() if n != "campaign_link" and v[0] > 0]
+        return len({v[1] for v in own}) >= 2 and sum(v[0] for v in own) >= 4
 
 
 class CampaignContext:
@@ -632,6 +633,7 @@ class Defender:
         self.failed_auth = defaultdict(set)
         self.failed_count = Counter()
         self.lsass_readers = {}       # (host_id, pid) -> epoch seconds
+        self.routine = {}             # activity shape -> earliest epoch seconds
         self.files = defaultdict(Counter)
         self.lookups = defaultdict(set)
         self.roast = defaultdict(set)
@@ -850,6 +852,42 @@ class Defender:
                 yield r
             if len(rows) < 500:
                 return
+
+    @staticmethod
+    def shape(r):
+        """What an lsass read or a process start looks like, with the user name removed."""
+        if r.get("event_id") == 10:
+            return ("lsass", str(r.get("source_image") or "").lower(), str(r.get("granted_access")))
+        cmd = re.sub(r"\\users\\[^\\]+", r"\\users\\*", str(r.get("command_line") or "").lower())
+        return ("proc", base(r.get("parent_image")), str(r.get("image") or "").lower(), cmd)
+
+    def is_routine(self, r):
+        """True when the same shape was already seen at least a day before this event."""
+        first = self.routine.get(self.shape(r))
+        return first is not None and seconds(r.get("timestamp")) - first >= 86400
+
+    def learn_routine(self):
+        """Oldest lsass reads and script-engine starts. Must finish before the first decision."""
+        wanted = [{"event_id": 10, "contains": "lsass"}] + [
+            {"event_id": 1, "contains": name} for name in ("wscript", "cscript", "mshta", "certutil")
+        ]
+
+        def fetch(filters):
+            try:
+                return list(self.oldest("sysmon", 1500, **filters))
+            except Exception as e:
+                log("learn_routine failed:", repr(e)[:120])
+                return []
+
+        with ThreadPoolExecutor(len(wanted)) as pool:
+            for rows in pool.map(fetch, wanted):
+                for r in rows:
+                    if r.get("event_id") not in (1, 10):
+                        continue
+                    key, when = self.shape(r), seconds(r.get("timestamp"))
+                    if when and when < self.routine.get(key, when + 1):
+                        self.routine[key] = when
+        log("learned routine activity: %d shapes" % len(self.routine))
 
     def learn_normal(self):
         """Post-Round-1 historical baseline (strictly path-aware for normal_out)."""
@@ -1273,6 +1311,8 @@ class Defender:
             parent_odd = odd(parent_full)
             d = norm_dir(full_img)
             self.baseline.record_exec(hid, role, full_img, parent_full)
+            if self.is_routine(r):
+                return
             if odd_place and pid:
                 k.started[pid] = norm_cmd(full_img)
 
@@ -1420,7 +1460,7 @@ class Defender:
             src_pid = num(r.get("source_process_id"))
             if src_pid:
                 self.lsass_readers[(hid, src_pid)] = seconds(ts_s) or time.time()
-            if src not in ("msmpeng.exe", "werfault.exe"):
+            if src not in ("msmpeng.exe", "werfault.exe") and not self.is_routine(r):
                 w = 2 if (odd(src_full) or src in SCRIPT) else 1
                 k.add(
                     "lsass",
@@ -1463,7 +1503,11 @@ class Defender:
                 k.add("lsass_dump", 2, "cred", "%s read lsass.exe and wrote %s" % (img, f), ts_s)
                 if pid:
                     k.pids[pid] = (img, "lsass dump")
-            elif ext == "dmp" and "lsass" in low and "\\reportqueue\\" not in low:
+            elif (
+                ext == "dmp" and "lsass" in low and "\\reportqueue\\" not in low
+                # Windows Error Reporting writing its own crash dump is ordinary
+                and not (low == "c:\\windows\\temp\\lsass.dmp" and str(r.get("image") or "").lower() == "c:\\windows\\system32\\werfault.exe")
+            ):
                 k.add("lsass_dump", 1, "cred", "%s wrote %s" % (img, f), ts_s)
 
             # Startup folder / Tasks folder persistence
@@ -1888,7 +1932,8 @@ class Defender:
             return
         ts_s = str(r.get("timestamp") or "")
         ev = num(r.get("event_id"))
-        blob = json.dumps(r, default=str).lower()
+        # Values only: field names such as "tamper_protection" or "threats_found" are on healthy rows too
+        blob = " ".join(str(v) for key, v in r.items() if key != "_id").lower()
         if ev in (5001, 5007, 5010, 5012) or any(
             tok in blob for tok in ("tamper", "disabled", "exclusion", "realtime", "rtp_off", "protection_off")
         ):
@@ -2106,6 +2151,8 @@ class Defender:
     # ---------- 7-bucket case gate & option generation ----------
     def case_is_open(self, hid, k):
         active = k.active_signs(self.baseline)
+        # A link to other cases is context for Haiku, not evidence about this machine
+        active.pop("campaign_link", None)
         if not active:
             return False
         # Benign admin work suppression: {"new_login", "service"} with trusted non-writable path
@@ -2556,6 +2603,7 @@ class Defender:
                 log("waiting for range:", repr(e)[:160])
                 time.sleep(1)
         threading.Thread(target=self.watch_end, daemon=True).start()
+        self.learn_routine()
 
         while not self.over and (iterations == 0 or n < iterations):
             n += 1
