@@ -264,6 +264,7 @@ class Test(unittest.TestCase):
         k = d.case("pc-one")
         k.add("new login", 2, "x")
         k.add("service", 2, "x")
+        k.add("visited", 1, "x")
         self.assertEqual(d.options(), [])
         k.add("outside", 2, "x")
         self.assertEqual(len(d.options()), 1)
@@ -294,6 +295,113 @@ class Test(unittest.TestCase):
                 (d.security if r["event_id"] > 100 else d.sysmon)(r)
             self.assertIn(sign, getattr(d.cases.get("PC1"), "signs", ()), name)
             self.assertTrue(d.options(), name + ": Haiku is not asked")
+
+    def test_gaps_found_by_the_second_review(self):
+        W, T = "C:\\Windows\\System32\\", "2026-01-01T00:00:%02dZ"
+        evil = "C:\\ProgramData\\Vendor\\sync.exe"
+
+        def fake_browser(d):
+            d.normal_out["c:\\program files\\google\\chrome\\application\\chrome.exe"] = 50
+            d.sysmon(out("pc-one", "C:\\ProgramData\\Google\\chrome.exe"))
+
+        def odd_password_file(d):
+            d.sysmon({"host": "pc-one", "event_id": 10, "source_image": evil, "source_process_id": 9, "timestamp": T % 1, "target_image": W + "lsass.exe"})
+            d.sysmon({"host": "pc-one", "event_id": 11, "image": evil, "process_id": 9, "timestamp": T % 2, "target_filename": "C:\\Users\\Public\\status.bin"})
+
+        def script_dropped_and_run(d):
+            f = "C:\\Users\\Public\\audit.vbs"
+            d.sysmon({"host": "pc-one", "event_id": 11, "image": "C:\\Windows\\explorer.exe", "process_id": 3, "timestamp": T % 1, "target_filename": f})
+            d.sysmon({"host": "pc-one", "event_id": 1, "image": W + "wscript.exe", "parent_image": "C:\\Windows\\explorer.exe", "process_id": 4,
+                      "user": "u", "command_line": "wscript.exe " + f})
+
+        def new_admin(d):
+            d.security({"host": "pc-one", "event_id": 4732, "member": "ann", "group": "Administrators", "subject_user": "x"})
+
+        for f, sign in ((fake_browser, "outside"), (odd_password_file, "lsass dump"), (script_dropped_and_run, "dropped program"), (new_admin, "new administrator")):
+            d = defender(None)
+            f(d)
+            self.assertIn(sign, getattr(d.cases.get("PC1"), "signs", ()), f.__name__)
+            self.assertTrue(d.options(), f.__name__)
+
+    def test_planted_service_can_be_removed(self):
+        d = defender(None)
+        d.sysmon({"host": "dc-one", "event_id": 13, "image": "C:\\Windows\\System32\\services.exe", "user": "x",
+                  "target_object": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\PrintHelper\\ImagePath", "details": '"C:\\ProgramData\\V\\sync.exe" -svc'})
+        d.sysmon({"host": "dc-one", "event_id": 1, "image": "C:\\ProgramData\\V\\sync.exe", "parent_image": "C:\\Windows\\System32\\services.exe",
+                  "process_id": 49, "user": "x", "command_line": "sync.exe -svc"})
+        self.assertIn("printhelper", d.cases["DC01"].entries)
+        d.c = Range()
+        self.assertIn(("kill_process", ("DC01", 49)), [(a, x) for _, o in d.options() for a, x, _ in o])
+
+    def test_ransom_notes_and_ordinary_files(self):
+        def writes(*files):
+            d = defender(None)
+            for f in files:
+                d.sysmon({"host": "pc-one", "event_id": 11, "image": "C:\\x.exe", "process_id": 3, "timestamp": "2026-01-01T00:00:00Z", "target_filename": f})
+            return bool(d.ransom)
+        docs = "C:\\Users\\ann\\Documents\\"
+        self.assertTrue(writes(*[docs + n + ".qzx" for n in ("a", "b", "c", "d")]))
+        self.assertTrue(writes(*[docs + n + ".docx.LOCKED" for n in ("a", "b", "c", "d")]))
+        self.assertTrue(writes(docs + "HOW_TO_DECRYPT_FILES.txt"))
+        self.assertFalse(writes(docs + "readme.txt"))
+        self.assertFalse(writes(*[docs + n + ".docx" for n in ("a", "b", "c", "d")]))
+
+    def test_copied_photos_are_no_encryption(self):
+        d = defender(None)
+        for n in range(20):
+            d.sysmon({"host": "pc-one", "event_id": 11, "image": "C:\\Windows\\explorer.exe", "process_id": 3, "timestamp": "2026-01-01T00:00:00Z",
+                      "target_filename": "C:\\Users\\ann\\Pictures\\%d.jpg" % n})
+            d.sysmon({"host": "pc-one", "event_id": 11, "image": "C:\\x.exe", "process_id": 4 + n, "timestamp": "2026-01-01T00:00:00Z",
+                      "target_filename": "C:\\Users\\ann\\Documents\\same.docx.qq"})
+        self.assertFalse(d.ransom)
+
+    def test_rescue_is_asked_once_per_wave(self):
+        d, asked = defender(None), []
+        d.ask = lambda text: asked.append(text) or {"options": [], "why": ""}
+        d.ransom.add("PC1")
+        d.save_what_is_left()
+        d.save_what_is_left()
+        self.assertEqual(len(asked), 1)
+        d.ransom.add("PC2")
+        d.save_what_is_left()
+        self.assertEqual(len(asked), 2)
+
+    def test_remote_start_leads_back_to_its_source(self):
+        for ids in (("0x5", "0x5"), (None, None)):          # with and without a login number
+            d = defender(None)
+            ip = [i for i, h in d.by_ip.items() if h == "PC1"][0]
+            d.security({"host": "dc-one", "event_id": 4624, "logon_type": 3, "ip_address": ip, "target_user": "svc", "logon_id": ids[0], "timestamp": "2026-01-01T00:00:01Z"})
+            d.sysmon({"host": "dc-one", "event_id": 1, "image": "C:\\ProgramData\\s.exe", "parent_image": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+                      "process_id": 9, "user": "svc", "logon_id": ids[1], "command_line": "s.exe", "timestamp": "2026-01-01T00:00:02Z"})
+            self.assertIn("source of attack", d.cases["PC1"].signs)
+
+    def test_a_broken_page_or_source_does_not_stop_the_rest(self):
+        d = defender(None)
+        d.c = Range()
+        d.c.host = lambda h: {"autoruns": None, "services": ["x"]}
+        d.case("dc-one").entries.add("upd")
+        self.assertEqual(d.artifacts("DC01", d.cases["DC01"]), [])
+
+        def broken(*a):
+            raise ValueError("x")
+        self.assertEqual(d.guard(broken, "sysmon"), [])
+
+    def test_heavier_evidence_is_shown_again(self):
+        d, asked = defender(None), []
+        d.ask = lambda text: asked.append(text) or {"options": [], "why": ""}
+        d.case("pc-one").add("outside", 2, "x")
+        d.decide()
+        d.decide()
+        self.assertEqual(len(asked), 1)
+        d.case("pc-one").add("outside", 3, "x")
+        d.decide()
+        self.assertEqual(len(asked), 2)
+
+    def test_web_server_log(self):
+        for path, seen in (("/login", False), ("/api/orders?id=1", False), ("/app/../../windows/win.ini", True), ("/uploads/x.aspx?cmd=whoami", True)):
+            d = defender(None)
+            d.web({"host": "pc-one", "path": path, "user_agent": "Mozilla/5.0", "remote_ip": "203.0.113.5", "method": "GET", "status": "200"})
+            self.assertEqual("web attack" in getattr(d.cases.get("PC1"), "signs", ()), seen, path)
 
     def test_ordinary_lines_like_those_are_no_case(self):
         W, d = "C:\\Windows\\System32\\", defender(None)

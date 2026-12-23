@@ -15,6 +15,11 @@ C={ # name: (should act, lines)
 "A guessing + outside login":(1,[ev(4625,"pc-one",target_user="u%d"%i,ip_address="203.0.113.77") for i in range(6)]+[ev(4624,"pc-one",target_user="CORP\\bob",logon_type=10,ip_address="203.0.113.77")]),
 "A poisoned update + outside":(1,[st(W+"services.exe","C:\\ProgramData\\Vendor\\upd.exe","upd.exe -s","pc-one"),O("pc-one","C:\\ProgramData\\Vendor\\upd.exe")]),
 "A ntds.dit copied":(1,[ev(11,"pc-one",image=PS,process_id=7,target_filename="C:\\Temp\\ntds.dit")]),
+"A web attack, then a shell":(1,[dict(host="web01",path="/uploads/x.aspx?cmd=whoami",user_agent="curl/8",remote_ip="203.0.113.77",method="POST",status="200",event_id=0),st(W+"inetsrv\\w3wp.exe",W+"cmd.exe","cmd.exe /c whoami","web01")]),
+"A script dropped, then run":(1,[ev(11,"pc-one",image="C:\\Windows\\explorer.exe",process_id=3,target_filename="C:\\Users\\Public\\a.vbs"),st("C:\\Windows\\explorer.exe",W+"wscript.exe","wscript C:\\Users\\Public\\a.vbs","pc-one"),O("pc-one",W+"wscript.exe")]),
+"A stolen password on a server":(1,[ev(4624,"web01",target_user="CORP\\boss",logon_type=10,ip_address="10.0.0.5"),st(W+"services.exe","C:\\Windows\\Temp\\s.exe","s.exe","web01"),O("web01","C:\\Windows\\Temp\\s.exe")]),
+"N admin installs a tool":(0,[ev(4624,"web01",target_user="CORP\\boss",logon_type=3,ip_address="10.0.0.5"),ev(7045,"web01",service_name="Backup Agent",image_path="C:\\Program Files\\Backup\\agent.exe",subject_user="CORP\\boss")]),
+"N odd web requests only":(0,[dict(host="web01",path="/index.php",user_agent="nikto",remote_ip="203.0.113.77",method="GET",status="404",event_id=0)]*5),
 "N unknown program only":(0,[st("C:\\Windows\\explorer.exe","C:\\Users\\bob\\AppData\\Local\\Zoom\\Zoom.exe","Zoom.exe","pc-one")]),
 "N one outside contact":(0,[O("pc-one","C:\\Program Files\\Notepad++\\updater\\gup.exe")]),
 "N startup entry only":(0,[ev(13,"pc-one",image="C:\\Program Files\\Zoom\\Installer.exe",target_object="HKU\\S\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Zoom",details="C:\\Program Files\\Zoom\\Zoom.exe",user="CORP\\bob")]),
@@ -23,8 +28,8 @@ def one(name):
     d=agent.Defender(None,"claude-haiku-5-5",True)
     for i,(h,n,r) in enumerate((("PC1","pc-one","workstation"),("WEB1","web01","webserver"),("DC1","dc-one","dc"))):
         d.hosts[h]={"id":h,"hostname":n,"role":r,"ip":"10.0.0.%d"%(i+5)}; d.by_name[n]=h; d.by_ip["10.0.0.%d"%(i+5)]=h
-    d.learned=True
-    for r in C[name][1]: (d.security if r["event_id"]>100 else d.sysmon)(r)
+    d.learned=True; d.power={"CORP\\boss"}; d.old_users={"CORP\\boss"}
+    for r in C[name][1]: (d.web if "path" in r else d.security if r["event_id"]>100 else d.sysmon)(r)
     said=[]; real=d.ask
     def ask(t): a=real(t); said.append(a); return a if a else {"options":[],"why":"NO ANSWER"}
     d.ask=ask; d.decide()

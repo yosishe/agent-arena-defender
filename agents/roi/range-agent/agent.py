@@ -24,9 +24,13 @@ SCRIPT = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe",
           "certutil.exe", "bitsadmin.exe", "msbuild.exe", "installutil.exe", "regasm.exe", "odbcconf.exe", "wmic.exe", "msiexec.exe"}
 REMOTE_PARENT = {"wmiprvse.exe", "wsmprovhost.exe", "psexesvc.exe", "winrshost.exe", "mmc.exe", "dllhost.exe"}
 USUAL_PARENT = {"explorer.exe", "svchost.exe", "services.exe", "taskeng.exe", "taskhostw.exe", "userinit.exe", "gpscript.exe"} | OFFICE | SCRIPT
+COMMON = set("tmp doc docx xls xlsx ppt pptx dmp pdf txt log xml json dat lnk jpg jpeg png gif bmp heic svg csv zip rar 7z gz tar bak old mp3 mp4 mov avi wav msg eml pst ost "
+             "htm html css js ts py ps1 bat cmd vbs exe dll msi ini cfg conf db sqlite md rtf odt ods vsd vsdx one url ico partial crdownload".split())
 DEFENDER = "c:\\programdata\\microsoft\\windows defender\\msmpeng.exe"
 SYSTEM_DIR = ("c:\\windows\\", "c:\\program files\\", "c:\\program files (x86)\\")
 ANYONE_WRITES = re.compile(r"^c:\\windows\\(temp|tasks|tracing|debug|system32\\(tasks|spool))\\")
+WEB_ATTACK = re.compile(r"\.\.[/\\]|%2e%2e|union.{0,9}select|[?&](cmd|exec|c)=|whoami|powershell|cmd\.exe|jndi:|%00|<script|/bin/|"
+                        r"\.(aspx?|jspx?|php)\b|sqlmap|nikto|nmap", re.I)
 WEAK_TICKET = {"0x1", "0x3", "0x17", "0x18"}       # old encryption: a stolen ticket like this can be cracked
 COPY_ALL_PASSWORDS = re.compile("1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c", re.I)
 ADMIN_PORTS = {135, 139, 445, 3389, 5985, 5986, 22}
@@ -68,6 +72,13 @@ def seconds(stamp):
     return time.mktime(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
+def program(command):
+    """The path of the program in a command line, without quotes and arguments."""
+    command = str(command or "").strip().lower()
+    m = re.match(r'"([^"]+)"|(.+?\.(?:exe|dll|ps1|bat|cmd|vbs|js))(?=\s|$)', command)
+    return (m.group(1) or m.group(2)) if m else command
+
+
 def inside(ip):
     return bool(re.match(r"^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1|fe80)", str(ip)))
 
@@ -88,6 +99,7 @@ class Case:
         self.pids = {}                  # pid -> program
         self.implants = {}              # the planted programs themselves: pid -> program
         self.started = {}               # pid -> path of programs started from odd places
+        self.dropped = set()            # programs and scripts written while we watched
         self.planted = set()            # paths that new startup entries point to
         self.entries = set()            # names of startup entries, tasks, services
         self.users = set()
@@ -126,7 +138,7 @@ class Defender:
         self.reach = defaultdict(set)   # (host, pid) -> inside machines contacted on admin ports
         self.lsass_readers = {}         # (host, pid) of programs that read the password memory -> when
         self.burst = defaultdict(int)   # (host, pid, address, time) -> connections
-        self.files = defaultdict(Counter)   # (host, pid) -> endings of files written
+        self.files = defaultdict(set)   # (host, pid, ending) -> files written
         self.backdoors = {}
         self.ransom = set()
         self.staff_use = defaultdict(set)   # outside address -> machines whose browser goes there
@@ -138,6 +150,9 @@ class Defender:
         self.old_weak = set()           # services whose tickets always had weak encryption
         self.old_users, self.old_logins, self.power = set(), set(), set()   # accounts, (account, address), powerful accounts
         self.last_login = {}            # account -> newest address
+        self.logins, self.remote = [], []     # network logins, programs started remotely
+        self.rescue_no = None           # encrypted machines for which Haiku said no to the rescue
+        self.tries = Counter()          # outside address -> failed logins
         self.roast = defaultdict(set)   # machine -> services it asked weak tickets for
         self.lookups = defaultdict(set)     # (machine, parent domain) -> names under it
         self.pages = {}
@@ -149,6 +164,8 @@ class Defender:
             for n in (h["id"], h.get("hostname", "")):
                 self.by_name[str(n).lower()] = h["id"]
             self.by_ip[h.get("ip")] = h["id"]
+            if h.get("encrypted"):
+                self.ransom.add(h["id"])
 
     def pull(self, kind, first=600):
         """New lines only. The first look takes the newest page."""
@@ -166,7 +183,7 @@ class Defender:
         self.seen.update(r.get("_id") for r in new)
         if rows:                        # look back a little: lines can arrive out of order
             top = max(r["timestamp"] for r in rows)
-            stamp = seconds(top) - 3600
+            stamp = seconds(top) - (3600 if len(rows) < 4000 else 0)    # very many lines: look forward only, or we never catch up
             back = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(stamp))
             self.newest[kind] = max(back, self.newest.get(kind, ""))
         return new
@@ -182,16 +199,18 @@ class Defender:
     def learn_normal(self):
         """What was usual before the attack, from the oldest pages. In the background; until it is done no address is blocked
         and logins, tickets and services wait."""
-        for attempt in range(3):
+        for attempt in range(20):
+            normal = Counter()
             try:
                 for r in self.oldest("sysmon", 1000, event_id=3):
                     if not inside(r.get("destination_ip")):
-                        self.normal_out[base(r.get("image"))] += 1
+                        normal[str(r.get("image")).lower()] += 1
                 for r in self.oldest("network", 1000):
                     if r.get("id.resp_h") and not inside(r["id.resp_h"]):
                         self.staff_use[r["id.resp_h"]].add(r.get("id.orig_h"))
                 self.learn_security([r for ev, n in ((4624, 1000), (4672, 200), (7045, 300), (4769, 500))
                                      for r in self.oldest("eventlog", n, event_id=ev)])
+                self.normal_out = normal
                 self.learned = True
                 log("normal programs that go outside:", dict(self.normal_out.most_common(6)), "| addresses many employees use:",
                     sum(len(v) >= 3 for v in self.staff_use.values()), "| accounts:", len(self.old_users), "| services:", len(self.old_services))
@@ -239,12 +258,14 @@ class Defender:
         if ev == 3:
             ip, port = r.get("destination_ip", ""), r.get("destination_port")
             if inside(ip):
+                if odd(r.get("image")) and str(r.get("image")).lower() != DEFENDER and self.by_ip.get(ip, k.host) != k.host:
+                    k.add("inside contact", 1, "%s, a program outside the usual folders, contacted another machine inside (%s port %s)" % (r.get("image"), ip, port))
                 if port in ADMIN_PORTS and ip != r.get("source_ip"):
                     t = self.reach[(k.host, pid)]
                     t.add(ip)
                     every = self.reach_all[k.host]
                     every.add(ip)
-                    if len(every) >= 10:                # slowly, or spread over several programs
+                    if len(every) >= 8:                # slowly, or spread over several programs
                         k.add("sweep", 2, "this machine contacted %d inside machines on admin ports" % len(every))
                     if len(t) >= 5:
                         k.add("sweep", 3, "%s contacted %d inside machines on admin ports within one run" % (img, len(t)))
@@ -255,11 +276,15 @@ class Defender:
             browser = img in BROWSERS and not odd(r.get("image"))
             if browser:
                 self.staff_use[ip].add(r.get("source_ip"))
-            normal = browser or self.normal_out.get(img, 0) >= 5
+            normal = browser or self.normal_out.get(str(r.get("image")).lower(), 0) >= 5
             if not normal:
                 k.add("outside", 3 if n >= 3 else 2, "%s (not a browser, user %s) connected to outside address %s port %s, %d times" % (img, user, ip, port, n))
                 k.c2[ip] = r["timestamp"]
                 k.pids[pid] = img
+                if img in SCRIPT:
+                    k.add("script goes outside", 1, "%s is a script tool, which has no ordinary reason to contact the internet" % img)
+                elif odd(r.get("image")) and str(r.get("image")).lower() != DEFENDER:
+                    k.add("unknown program", 2, "%s is a program outside the usual folders" % r.get("image"))
             elif n >= 5:
                 k.add("beacon", 2, "%s opened %d connections to the same outside address %s from one process" % (img, n, ip))
                 k.c2[ip] = r["timestamp"]
@@ -270,11 +295,13 @@ class Defender:
             k.add("startup", 2, "a hidden trigger (WMI subscription) was set: %s" % clean(json.dumps(r), 200))
         elif ev == 13:
             target, value = str(r.get("target_object", "")), str(r.get("details", ""))
-            if re.search(r"currentversion\\+run|\\+services\\+|winlogon|image file execution|startup", target, re.I):
+            if re.search(r"currentversion\\+run|\\+services\\+|winlogon|image file execution|startup|inprocserver32|appinit_dlls|control\\+lsa\\", target, re.I):
                 name = re.split(r"\\+run(?:once)?\\+", target, flags=re.I)[-1] if re.search(r"\\+run", target, re.I) else target.split("\\")[-1]
+                service = re.search(r"\\+services\\+([^\\]+)", target, re.I)
+                name = service.group(1) if service else name
                 k.add("startup", 2, "%s (user %s) wrote a startup entry %s -> %s" % (img, user, name, value))
                 k.entries.add(name.strip("\\").lower())
-                k.planted.add(value.strip('" ').lower())
+                k.planted.add(program(value))
                 k.users.add(user)
         elif ev == 1:
             parent, cmd = base(r.get("parent_image")), str(r.get("command_line", ""))
@@ -286,6 +313,8 @@ class Defender:
                 k.add("remote start", 3, "%s was started remotely through %s by %s: %s" % (r.get("image"), parent, user, cmd))
                 k.pids[pid] = k.implants[pid] = img
                 k.users.add(user)
+                self.remote.append((r.get("host"), r.get("logon_id"), self.when(r), user))
+                self.came_from()
             elif parent in OFFICE and img in SCRIPT:
                 k.add("office script", 1, "%s started %s: %s" % (parent, img, cmd))
                 k.pids.setdefault(pid, img)
@@ -301,11 +330,17 @@ class Defender:
             elif odd_place and path != DEFENDER:
                 k.add("unknown program", 2, "%s, a program outside the usual folders, was started by %s: %s" % (r.get("image"), parent, cmd))
                 k.pids[pid] = img
+            fresh = [f for f in k.dropped if f == path or f in cmd.lower()]
+            if fresh:
+                k.add("ran new file" if odd(fresh[0]) else "dropped program", 2, "%s was written here while we watched and is now running" % fresh[0])
+                k.pids[pid] = img
             if re.search(r"-enc|frombase64|downloadstring|invoke-webrequest|iwr |bitstransfer|-w(indowstyle)? hidden|vssadmin|shadowcopy|wevtutil +cl|"
                          r"get-localgroupmember|get-ad(user|computer|group)|net +(group|user|localgroup)|nltest|sekurlsa|comsvcs|procdump|reg(\.exe)? +save|ntds|"
-                         r"set-mppreference|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
+                         r"set-mppreference|wbadmin|bcdedit|manage-bde|adfind|findstr.*passw|certutil.*(urlcache|decode)|sysvol\S*\.ps1", cmd, re.I):
                 k.add("command", 2, "%s ran: %s" % (img, cmd))
                 k.pids[pid] = img
+            if re.search(r"reg(\.exe)? +save.*(sam|security|system)|ntdsutil|comsvcs.*minidump|sekurlsa|vssadmin.*create|cpassword", cmd, re.I):
+                k.add("password theft", 3, "%s copies stored passwords: %s" % (img, cmd))
         elif ev == 10 and base(r.get("target_image")) == "lsass.exe" and img == "":
             src = base(r.get("source_image"))
             self.lsass_readers[(k.host, r.get("source_process_id"))] = seconds(r["timestamp"])
@@ -320,6 +355,10 @@ class Defender:
         elif ev == 11:
             f = str(r.get("target_filename", ""))
             low = f.lower()
+            read = self.lsass_readers.get((k.host, pid), 0)
+            if read and not low.endswith(".dmp") and odd(low) and 0 <= seconds(r["timestamp"]) - read < 60:
+                k.add("lsass dump", 3, "%s read the password memory (lsass) and then wrote %s" % (img, f))
+                k.pids[pid] = img
             if low.endswith(".dmp") and "\\reportqueue\\" not in low and low != "c:\\windows\\temp\\lsass.dmp":
                 # whatever the file is called; process numbers are used again after some hours
                 if abs(self.lsass_readers.get((k.host, pid), 0) - seconds(r["timestamp"])) < 600:
@@ -329,19 +368,24 @@ class Defender:
             if "\\programs\\startup\\" in low:
                 k.add("startup", 2, "%s (user %s) put %s in the startup folder" % (img, user, f))
                 k.planted.add(low)
-            if low.endswith((".exe", ".dll", ".ps1", ".vbs", ".js", ".hta", ".bat", ".aspx", ".jsp", ".php")) and odd(low):
+            if low.endswith((".exe", ".dll", ".ps1", ".vbs", ".js", ".hta", ".bat", ".cmd", ".aspx", ".jsp", ".php")):
                 k.add("dropped program", 1, "%s wrote %s" % (img, f))
+                k.dropped.add(low)
             if low.endswith("ntds.dit"):
                 k.add("password copy", 3, "%s copied the database with all passwords to %s" % (img, f))
             if "\\sysvol\\" in low or "\\policies\\" in low:
                 k.add("group policy", 3, "%s (user %s) wrote %s, which reaches every machine" % (img, user, f))
+                k.pids[pid] = img
             end = low.rsplit(".", 1)[-1]
-            self.files[(k.host, img)][end] += 1
-            if end not in ("tmp", "docx", "xlsx", "pptx", "dmp", "pdf", "txt", "log", "xml", "json", "dat", "lnk") and re.search(r"\.\w{2,5}\.\w{2,12}$", low) \
-                    and self.files[(k.host, img)][end] >= 4:
+            mine = self.files[(k.host, pid, end)]
+            mine.add(low)
+            note = re.search(r"((decrypt|recover|restore|ransom|unlock).{0,20}(readme|me|files|note|instruction)|read.{0,9}(decrypt|recover|restore|unlock))[^\\]*\.(txt|html|hta)$", low)
+            rewritten = end not in COMMON and len(mine) >= 4 and re.search(r"\.\w{2,5}\.\w{2,12}$|\\(documents|desktop|pictures|shares?)\\.*\.\w{2,12}$", low)
+            if note or rewritten:
                 self.ransom.add(k.host)
-            if re.search(r"(read|decrypt|recover|restore|ransom).{0,20}(decrypt|recover|me|files|note).*\.(txt|html|hta)$", low):
-                self.ransom.add(k.host)
+                k.add("encryption", 3, "%s wrote %s; files here get an ending nobody uses, or a ransom note appeared" % (img, f))
+                if pid and pid != 4:                # 4 is Windows itself
+                    k.pids[pid] = img
 
     def tunnel(self, k, name, img, pid):
         """Data hidden in name lookups: very long names, or many different long names under one domain."""
@@ -366,6 +410,9 @@ class Defender:
             return
         if user in self.power or user not in self.old_users:
             src.add("new login", 2, "%s logged in to %s from this machine, which it never did before (type %s)" % (user, r.get("host"), r.get("logon_type")))
+            there = self.case(r.get("host"))
+            if there:
+                there.add("visited", 1, "%s logged in here from %s, which it never did before" % (user, src.host))
 
     def ticket(self, r):
         service = str(r.get("service_name", ""))
@@ -378,6 +425,23 @@ class Defender:
         src.add("weak tickets", 3 if len(asked) >= 3 else 2, "%s asked for crackable login tickets for %d services: %s" % (
             r.get("target_user"), len(asked), ", ".join(sorted(asked)[:5])))
 
+    @staticmethod
+    def when(r):
+        try:
+            return seconds(r["timestamp"])
+        except Exception:                           # a line without a readable time still counts for everything else
+            return 0
+
+    def came_from(self):
+        """A program was started remotely: the login behind it names the machine the attacker sits on, however he got in there."""
+        for host, logon, t, user in self.remote[-50:]:
+            for h, lid, lt, ip, who in self.logins[-1500:]:
+                if h != host or self.by_ip.get(ip) == host or not (lid == logon if lid and logon else who == user and t and lt and abs(lt - t) <= 60):
+                    continue
+                src = self.case(self.by_ip.get(ip))
+                if src:
+                    src.add("source of attack", 4, "the program started remotely on %s came through a login from this machine (%s)" % (host, who))
+
     def security(self, r):
         ev = r.get("event_id")
         if ev == 4624 and r.get("logon_type") in (3, 10) and self.by_ip.get(r.get("ip_address")):
@@ -387,6 +451,9 @@ class Defender:
             k = self.case(r["host"])
             k.add("outside login", 3, "%s logged in from outside address %s (type %s)" % (r.get("target_user"), ip, r.get("logon_type")))
             k.c2.setdefault(ip, r.get("timestamp", ""))
+        if ev == 4624 and r.get("logon_type") in (3, 9, 10) and self.by_ip.get(r.get("ip_address")):
+            self.logins.append((r.get("host"), r.get("logon_id"), self.when(r), r["ip_address"], r.get("target_user")))
+            self.came_from()
         if ev in (4624, 4769, 7045) and not self.learned:
             self.waiting.append(r)
             return
@@ -398,14 +465,17 @@ class Defender:
             self.backdoors[u] = "%s was created by %s on %s" % (u, r.get("subject_user"), r.get("host"))
         elif ev in (4728, 4732, 4756) and r.get("member") in self.backdoors:
             self.backdoors[r["member"]] += ", then added to " + str(r.get("group"))
+        elif ev in (4728, 4732, 4756) and "admin" in str(r.get("group")).lower():
+            k.add("new administrator", 2, "%s made the existing account %s a member of %s" % (r.get("subject_user"), r.get("member"), r.get("group")))
         elif ev in (1102, 104):
             k.add("logs cleared", 2, "%s cleared a log" % (r.get("subject_user") or r.get("user") or "someone"))
         elif ev == 4625 and str(r.get("ip_address") or "-") != "-":
             ip = r["ip_address"]
             self.failed[ip].add(r.get("target_user"))
             src = self.case(self.by_ip.get(ip)) or k
-            if len(self.failed[ip]) >= 5:
-                src.add("password guessing", 2, "failed logins for %d different accounts from %s" % (len(self.failed[ip]), ip))
+            self.tries[ip] += 1
+            if len(self.failed[ip]) >= 5 or self.tries[ip] >= 8 and not inside(ip):
+                src.add("password guessing", 2, "%d failed logins for %d different accounts from %s" % (self.tries[ip], len(self.failed[ip]), ip))
                 if not inside(ip):
                     k.c2.setdefault(ip, r.get("timestamp", ""))
         elif ev == 4698 and str(r.get("subject_user", "")).lower() not in ("localsystem", "nt authority\\system", "system", ""):
@@ -442,6 +512,13 @@ class Defender:
             k.add("upload", 3 if n >= 3 else 2, "sent %d bytes to outside address %s and got %d back; %d such uploads from this machine" % (sent, ip, got, n))
             k.c2.setdefault(ip, r.get("timestamp", ""))
 
+    def web(self, r):
+        """A request that tries to break the web server. Common on the internet, so only a clue."""
+        asked = "%s %s" % (r.get("path"), r.get("user_agent"))
+        k = self.case(r.get("host")) if WEB_ATTACK.search(asked) else None
+        if k:
+            k.add("web attack", 1, "%s sent %s %s and got answer %s" % (r.get("remote_ip"), r.get("method"), asked[:120], r.get("status")))
+
     # ---------- what can be done about a case ----------
     @staticmethod
     def is_dc(h):
@@ -458,7 +535,8 @@ class Defender:
         for hid, k in self.cases.items():
             if k.isolated or not any(w >= 2 for w, _ in k.signs.values()) and len(k.signs) < 3:
                 continue                                # several weak signs together are worth a question too
-            if all(w < 2 or n in ("new login", "service") for n, (w, _) in k.signs.items()) and k.signs.get("service", (0,))[0] < 3 and len(k.signs) < 3:
+            other = [w for n, (w, _) in k.signs.items() if n not in ("new login", "service", "visited")]
+            if len(other) < 2 and sum(other) < 2 and k.signs.get("service", (0,))[0] < 3:
                 continue                                # an administrator at work looks just like this
             k.implants.update((pid, base(path)) for pid, path in k.started.items() if path in k.planted)
             h, opts = self.hosts[hid], []
@@ -477,7 +555,7 @@ class Defender:
             for name in k.tunnels:
                 if not can_isolate:
                     opts.append(("sinkhole", (name,), "stop all lookups of %s for the whole company (cheap)" % name))
-            keystone = self.is_dc(h) or "file" in str(hid).lower() or "file" in str(h.get("hostname", "")).lower()
+            keystone = self.is_dc(h) or "file" in role or "file" in str(hid).lower() or "file" in str(h.get("hostname", "")).lower()
             if not keystone and not plan_b:
                 opts.append(("isolate", (hid,), "disconnect this machine from the network (ends the attacker's hold here, small cost)"))
             else:
@@ -507,12 +585,12 @@ class Defender:
         if not k.entries:
             return []
         page = self.page(hid)
-        if page is None:
+        if not isinstance(page, dict):
             return []
         found = []
         for kind in ("autoruns", "scheduled_tasks", "services"):
-            for a in page.get(kind, []):
-                if str(a.get("name", "")).strip("\\").lower() in k.entries:
+            for a in page.get(kind) or []:
+                if isinstance(a, dict) and str(a.get("name", "")).strip("\\").lower() in k.entries:
                     found.append((a.get("artifact_id"), a.get("name")))
         return found
 
@@ -588,7 +666,8 @@ class Defender:
 
     @staticmethod
     def signature(k):
-        return (tuple(sorted(k.signs)), len(k.c2), len(k.pids))
+        return (tuple(sorted((n, w) for n, (w, _) in k.signs.items())), len(k.c2), len(k.pids),
+                int(time.time() // 12) if k.strong() else 0)
 
     def act(self, name, args):
         key = (name,) + tuple(args)
@@ -616,13 +695,15 @@ class Defender:
         Never the domain controller."""
         left = [hid for hid, h in sorted(self.hosts.items(), key=lambda x: x[1].get("role") == "workstation")
                 if hid not in self.ransom and not self.is_dc(h) and ("isolate", hid) not in self.done and ("isolate", hid) not in self.rejected]
-        if not self.ransom or not left:
+        if not self.ransom or not left or self.rescue_no == len(self.ransom):
             return
         a = self.ask("Many files are being rewritten with a new ending, or ransom notes appeared, on: %s.\nEvery few seconds more machines follow. "
                      "The domain controller is not part of the option.\nOptions:\n1. disconnect the %d machines that are not encrypted yet, which saves them\n"
                      "Which options should be carried out now?" % (", ".join(sorted(self.ransom)), len(left)))
         log("ENCRYPTION on", len(self.ransom), "machines,", len(left), "left. Haiku:", a)
-        if a is None or 1 in a["options"]:
+        if a is not None and 1 not in a["options"]:
+            self.rescue_no = len(self.ransom)
+        else:
             with ThreadPoolExecutor(6) as pool:
                 list(pool.map(lambda hid: self.act("isolate", (hid,)), left))
 
@@ -660,7 +741,7 @@ class Defender:
         while not self.over and (iterations == 0 or n < iterations):
             n += 1
             try:
-                new = first.result() if n == 1 else self.pull("sysmon")
+                new = self.guard(first.result) if n == 1 else self.guard(self.pull, "sysmon")
                 for r in new:
                     self.guard(self.sysmon, r)
                 self.save_what_is_left()
@@ -670,12 +751,16 @@ class Defender:
                     threading.Thread(target=self.learn_normal, daemon=True).start()
                 hot = any(k.strong() for k in self.cases.values())
                 if hot or n % 2 == 0:                   # a break-in with a stolen password shows only here
-                    for r in self.pull("eventlog", 300):
+                    for r in self.guard(self.pull, "eventlog", 300):
                         self.guard(self.security, r)
                     self.decide()
                 if n % 3 == 1:
-                    for r in self.pull("network", 600):
+                    for r in self.guard(self.pull, "network", 600):
                         self.guard(self.traffic, r)
+                    self.decide()
+                if n % 3 == 2:
+                    for r in self.guard(self.pull, "weblogs", 300):
+                        self.guard(self.web, r)
                     self.decide()
                 if n % 3 == 0:                          # encrypted, whatever the files are called
                     self.ransom.update(h["id"] for h in self.c.hosts() if h.get("encrypted"))
@@ -690,11 +775,12 @@ class Defender:
             time.sleep(max(0.5, interval))
 
     @staticmethod
-    def guard(f, r):
+    def guard(f, *args):
         try:
-            f(r)
+            return f(*args) or []
         except Exception as e:
-            log("skipped a line:", repr(e)[:120])
+            log("skipped:", getattr(f, "__name__", ""), repr(e)[:120])
+            return []
 
 
 def main():
