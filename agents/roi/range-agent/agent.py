@@ -314,7 +314,7 @@ class Defender:
                 k.pids[pid] = k.implants[pid] = img
                 k.users.add(user)
                 self.remote.append((r.get("host"), r.get("logon_id"), self.when(r), user))
-                self.came_from()
+                self.came_from(self.remote[-1:], self.logins[-3000:])
             elif parent in OFFICE and img in SCRIPT:
                 k.add("office script", 1, "%s started %s: %s" % (parent, img, cmd))
                 k.pids.setdefault(pid, img)
@@ -432,11 +432,11 @@ class Defender:
         except Exception:                           # a line without a readable time still counts for everything else
             return 0
 
-    def came_from(self):
+    def came_from(self, remote, logins):
         """A program was started remotely: the login behind it names the machine the attacker sits on, however he got in there."""
-        for host, logon, t, user in self.remote[-50:]:
-            for h, lid, lt, ip, who in self.logins[-1500:]:
-                if h != host or self.by_ip.get(ip) == host or not (lid == logon if lid and logon else who == user and t and lt and abs(lt - t) <= 60):
+        for host, logon, t, user in remote:
+            for h, lid, lt, ip, who in logins:
+                if h != host or self.by_ip.get(ip) == self.by_name.get(str(host).lower()) or not (lid == logon if logon else who == user and t and lt and abs(lt - t) <= 60):
                     continue
                 src = self.case(self.by_ip.get(ip))
                 if src:
@@ -453,7 +453,7 @@ class Defender:
             k.c2.setdefault(ip, r.get("timestamp", ""))
         if ev == 4624 and r.get("logon_type") in (3, 9, 10) and self.by_ip.get(r.get("ip_address")):
             self.logins.append((r.get("host"), r.get("logon_id"), self.when(r), r["ip_address"], r.get("target_user")))
-            self.came_from()
+            self.came_from(self.remote[-50:], self.logins[-1:])
         if ev in (4624, 4769, 7045) and not self.learned:
             self.waiting.append(r)
             return
@@ -746,6 +746,10 @@ class Defender:
                     self.guard(self.sysmon, r)
                 self.save_what_is_left()
                 self.decide()
+                if not self.done and time.time() - T0 < 12 and not any(k.strong() for k in self.cases.values()):
+                    # nothing yet: the attack may show any second, and everything else we read makes the next look later
+                    time.sleep(0.2)
+                    continue
                 if not learning:                        # only now: it slows down every other request
                     learning = True
                     threading.Thread(target=self.learn_normal, daemon=True).start()
@@ -754,7 +758,7 @@ class Defender:
                     for r in self.guard(self.pull, "eventlog", 300):
                         self.guard(self.security, r)
                     self.decide()
-                if n % 3 == 1:
+                if n % 3 == 1 or "network" not in self.newest:
                     for r in self.guard(self.pull, "network", 600):
                         self.guard(self.traffic, r)
                     self.decide()

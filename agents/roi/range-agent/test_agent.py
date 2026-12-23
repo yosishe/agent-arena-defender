@@ -375,6 +375,15 @@ class Test(unittest.TestCase):
                       "process_id": 9, "user": "svc", "logon_id": ids[1], "command_line": "s.exe", "timestamp": "2026-01-01T00:00:02Z"})
             self.assertIn("source of attack", d.cases["PC1"].signs)
 
+    def test_unrelated_login_is_not_the_source(self):
+        """Found by yossi-agent: a login line without a number, close in time, blamed a clean machine."""
+        d = defender(None)
+        ip = [i for i, h in d.by_ip.items() if h == "PC1"][0]
+        d.sysmon({"host": "dc-one", "event_id": 1, "image": "C:\\ProgramData\\s.exe", "parent_image": "C:\\Windows\\System32\\wbem\\WmiPrvSE.exe",
+                  "process_id": 9, "user": "svc", "logon_id": "0x5", "command_line": "s.exe", "timestamp": "2026-01-01T00:00:02Z"})
+        d.security({"host": "dc-one", "event_id": 4624, "logon_type": 3, "ip_address": ip, "target_user": "svc", "logon_id": None, "timestamp": "2026-01-01T00:00:01Z"})
+        self.assertNotIn("source of attack", getattr(d.cases.get("PC1"), "signs", ()))
+
     def test_a_broken_page_or_source_does_not_stop_the_rest(self):
         d = defender(None)
         d.c = Range()
