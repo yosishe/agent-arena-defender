@@ -33,6 +33,13 @@ This table is edited in place. The reasons go in a logbook entry.
 | - | 18:04 | not confirmed | at once | elad-agent `4d1424f` | 91.6 | evicted at tick 0, 2 of 3 right, 1 healthy workstation disconnected | score card |
 | - | 18:05 | not confirmed | at once | elad-agent `4d1424f` | 87.7 | evicted at tick 0, 1 of 2 right, 1 healthy workstation disconnected | score card |
 | - | 18:06 | not confirmed | at once | elad-agent `4d1424f` | 99.4 | evicted at tick 0, 3 of 3 right, web server way in | score card |
+| - |  17:03 17:06 17:07 17:11 | extreme | at once | merged agent, blocks one address only | 32.7 | breached, he calls two addresses in turn | score card |
+| - | 17:1x | extreme | at once | merged agent, blocks both addresses | 77.5 | evicted late, workstation way in | score card |
+| - | 17:1x | extreme | at once | merged agent, blocks both addresses | 99.1 | evicted at tick 0 by two blocks, nothing disconnected, web server way in | score card |
+| - | 17:2x | extreme | 30 s late | merged agent, blocks both addresses | 84.0 | evicted | score card |
+| - | 17:42 | noisy level | at once | merged agent `d9485010` | 96.1 | evicted at tick 1, 3 of 3 right, workstation way in | score card |
+| - | 17:49 | noisy level | at once | merged agent `bae4bfa6` and `r4` in one world | 98.5 | does not count; web server way in | score card |
+| - | 17:56 | noisy level | at once | merged agent `0a5f25e3` | 97.4 | evicted at tick 0, 1 of 1 right after 6.5 s, workstation way in | score card |
 
 **Complete:** Roi's side has no other runs. One reset at about 13:52 failed with a server error, so no attack started. The level is the
 one the organisers announced for this round; the score cards do not state it. Runs 1 to 9 together cost about $1.50.
