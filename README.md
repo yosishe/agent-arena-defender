@@ -4,14 +4,14 @@
 
 An autonomous blue-team agent that finds an AI attacker inside a simulated company network and removes it before it encrypts the machines. Team 08 built it for the Agent Arena hackathon (ICDA, Tel Aviv, 23 December 2026).
 
-**In eight live runs on the `extreme` level, the submitted version scored 97.2 to 99.7 out of 100, 99.0 on average, with no action against a healthy machine.** These are our own practice runs. The final was played on a harder level, `stinger`, which we never got to test on, and this page does not claim a final result.
+**In eight live runs on the `extreme` level, the submitted version scored 97.2 to 99.7 out of 100, 99.0 on average, with no action against a healthy machine.** These are our own practice runs, and the agent started together with the attacker in all of them. The final was played on a harder level, `stinger`, which we never got to test on, and this page does not claim a final result.
 
 ## How it works
 
 1. **Code reads the logs** and turns behaviour into signs: an Office program starting a script tool, a web server opening a shell, a startup entry that exists on only a few of the machines.
-2. **Signs are joined into one case per machine.** One ordinary-looking sign is not enough. A sign that many machines show stops counting.
+2. **Signs are joined into one case per machine.** Ordinary-looking signs do not add up to an action without the model. A sign that many machines show stops counting.
 3. **Claude Haiku chooses the action** from a short list. Code never offers the actions that can only hurt, such as isolating the domain controller.
-4. **If the model is slow or unreachable,** only cases with several different signs are acted on.
+4. **Two signs never wait for the model:** a server program that opens a shell, and the full break-in chain. The agent acts on them even if the model says no or does not answer. Without an answer, it also acts on a rare, strong sign or on several signs that are not everyday ones.
 
 The attacker changes names, addresses and tools in every game, so the agent looks for the steps of the attack and not for specific names. Log contents are treated as data, never as instructions.
 
@@ -21,11 +21,16 @@ The attacker changes names, addresses and tools in every game, so the agent look
 |---|---|---|
 | Version 29 on `extreme`, 8 runs | 97.2 to 99.7, average 99.0 | live |
 | First action | after 5.2 to 8.6 seconds | live |
-| 150 made-up attacks | 149 stopped, 143 in heavy noise | offline, stand-in for the model |
-| 50 of those, with the real Haiku | 48 stopped; a wrong move on 3 harmless cases | offline |
+| 56 attack variants that none of the authors had tuned on | 56 stopped | offline |
+| 34 quiet attacks written by an independent checker | 27 stopped | offline |
+| 150 made-up attacks, used during development | 149 stopped, 143 in heavy noise (noise measured on version 26) | offline, stand-in for the model |
+| 50 of those 150, with the real Haiku | 48 stopped; a wrong move on 3 harmless cases | offline |
+
+The 150 attacks are not a forecast: we fixed misses after seeing them.
 
 **Known limits**
 
+- A late start was not tested on this version. Earlier versions scored 25.2 to 92.9 when they started 12 to 45 seconds after the attacker.
 - In heavy made-up noise, it still makes a wrong move on up to 5 of 40 harmless days.
 - If the model answers "no" to everything, it stopped only 6 of 21 test attacks.
 - Without Sysmon connection records, an earlier version stopped 89 of 150.
