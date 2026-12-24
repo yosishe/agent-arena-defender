@@ -26,6 +26,7 @@ class Defender:
         self.tries = {}
         self.asked = {}            # (action, target) -> (points when last asked, tick when first asked)
         self.no_answer = {}
+        self.approved = set()      # cases Haiku said to act on as soon as another sign appears
         self.decisions = []        # for the debrief
         self.isolated = 0
 
@@ -51,6 +52,13 @@ class Defender:
         self.left = self.s["max_actions_per_tick"]
         for c in clear:
             self._act(c, now, "code", cases)
+        ahead = who == "haiku_only" and self.s["approve_ahead"]
+        if ahead:
+            self.approved &= set(cases)        # the evidence aged out, and the approval with it
+            for c in ranked:
+                if c.key in self.approved and c.points >= self.s["act_at"][c.action]:
+                    self._act(c, now, "haiku, ahead", cases)
+            unclear += [c for c in ranked if c not in unclear]
         if not self.judge:
             return
         for key, verdict in self.judge.collect(now):
@@ -59,11 +67,17 @@ class Defender:
             if verdict["decision"] == "none" and (who == "haiku_only" or self.no_answer.setdefault(key, 0) < 1):
                 self.no_answer[key] = self.no_answer.get(key, 0) + 1   # one more chance later, then it is up to a second sign
                 self.asked.pop(key, None)
-            if case and self._open(case) and verdict["decision"] == "act" and not self.s["model_only_advises"]:
+            clear_now = case and case.points >= self.s["act_at"][case.action]
+            if ahead and not clear_now and (verdict["decision"] == "next_sign" or (     # an action we don't trust it with on one sign
+                    verdict["decision"] == "act" and self.s["ask_model_at"][key[0]] > 1)):
+                self.approved.add(key)
+            elif case and self._open(case) and not self.s["model_only_advises"] and (
+                    verdict["decision"] == "act" or (verdict["decision"] == "next_sign" and clear_now)):
                 self._act(case, now, "haiku", cases)
         for c in unclear:
             if self._open(c) and self.asked.get(c.key, (0, 0))[0] < c.points:   # ask again only on new evidence
                 question = {"case": c, "now": now, "events": self.file.about(c), "usual": self.file.usual,
+                            "ahead": ahead and c.points < self.s["act_at"][c.action],
                             "clear": c.points >= self.s["act_at"][c.action],     # only when Haiku decides those too
                             "known_addresses": sorted(map(str, self.file.known.get(c.target, ())))[:8],
                             "elsewhere": [o for o in ranked if o.key != c.key][:6],

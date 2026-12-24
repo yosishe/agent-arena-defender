@@ -27,7 +27,7 @@
 | 0 עד 15 | קוראים, שואלים, ממלאים את קובץ האתגר | `check` אומר שהקובץ שלם |
 | 15 עד 45 | מחברים את ה־API | `smoke_test` אומר OK |
 | 45 עד 55 | מקליטים יום רגיל | יש קובץ ב־`private/` |
-| 55 עד 65 | סבב ראשון, קוד בלבד | יש ציון אמיתי ראשון |
+| 55 עד 65 | סבב ראשון, עם Haiku | יש ציון אמיתי ראשון |
 | 65 עד 75 | מודדים את Haiku | PASS או FAIL לכל שורה |
 | 75 עד 85 | הצינור בוחר הגדרות, סבב שני עם Haiku | ציון שני, להשוואה |
 | 85 עד 120 | לולאת שיפור: שינוי אחד, סבב אחד | טבלה עם שורה לכל שינוי |
@@ -38,7 +38,7 @@
 
 שואלים את המארגנים, לפי הסדר:
 
-1. **האם קוד רגיל רשאי לבצע פעולה, או שכל פעולה חייבת לעבור דרך Haiku?** אצלנו הקוד פועל לבד במקרים ברורים.
+1. **האם מותר ש־Haiku יאשר פעולה מראש, "אם יופיע עוד סימן"?** אצלנו כל פעולה היא החלטה של Haiku, וזה חוסך את ההמתנה שלו. ההסבר ב־[DAY-OF.md](DAY-OF.md).
 2. איך מחושב הציון, ומה המחיר של פגיעה במישהו תמים?
 3. האם אפשר לראות את הרשת בלי תוקף, ולו לכמה דקות?
 4. מה התוקף זוכר בין סבבים, והאם אפשר לאפס אותו?
@@ -59,7 +59,7 @@ Create agents/yossi/claude-code/challenges/real/challenge.json with the facts of
 - log_kinds: only the kinds their logs really have. delay_ticks: how long an action takes to land.
 - network.office_networks: their internal address ranges. never_touch: machines that must stay up,
   such as the log server.
-- who_may_act: "code_and_haiku", unless they say that every action must be Haiku's decision (see DAY-OF.md).
+- who_may_act: "haiku_only". Every action is Haiku's decision (see DAY-OF.md).
 - clock.tick_seconds: one step of their clock, or 1 if it is continuous.
 The repository is public: put no key, address of their system or copied text in this file. Use short words of your own.
 Then run: python3 agents/yossi/claude-code/pipeline.py check --challenge real
@@ -119,18 +119,18 @@ python3 agents/yossi/claude-code/pipeline.py record --adapter private.arena_adap
 - **אין סביבה כזו:** מקליטים סבב שלם בלי להגן, ומבקשים מ־Claude Code לחתוך את הקובץ לפני הסימן הראשון של התוקף. גם שתי דקות נקיות עדיפות על כלום.
 - **השמות מתחלפים בין סבבים:** ההקלטה תעזור פחות, והיא אפילו תזיק אם כל מחשב ייראה חדש. בודקים את זה בסבב אחד עם הקלטה ואחד בלי.
 
-### 4. סבב ראשון, קוד בלבד (55 עד 65)
+### 4. סבב ראשון (55 עד 65)
 
 </div>
 
 ```
-python3 agents/yossi/claude-code/pipeline.py live --challenge real --brain code \
+python3 agents/yossi/claude-code/pipeline.py live --challenge real --brain haiku \
     --adapter private.arena_adapter:ArenaAdapter --recording private/ordinary.jsonl
 ```
 
 <div dir="rtl">
 
-רושמים את הציון. מעכשיו כל שינוי נמדד מולו.
+רושמים את הציון. מעכשיו כל שינוי נמדד מולו. Haiku מחליט כאן על כל פעולה, אז צריך `ANTHROPIC_API_KEY` בטרמינל.
 
 ### 5. למדוד את Haiku (65 עד 75)
 
@@ -208,13 +208,13 @@ Then propose ONE change, the smallest that would have helped, and how we will kn
 - **לא חושפים את הגרסה הטובה ביותר (הסקה).** אם התוקף זוכר סבבים, כל אימון מלמד אותו לנצח אתכם. מתאמנים עם גרסאות שונות, ואת הסופית מריצים מעט.
 - **בין שני סבבי ההערכה:** משנים רק מה שהסבב הראשון הראה. אם הציון היה טוב, לא משנים.
 - **תקציב:** כמעט כל הכסף הולך על התוקף. `check` מדפיס כמה סבבים נשארו בערך. משאירים לפחות 20% לסבבי ההערכה.
-- **מתי לוותר על Haiku:** אם `games` מראה שהוא מוריד נקודות, או שסבבים אמיתיים מראים את זה. אבל אם הכללים דורשים שהוא יחליט, משנים את `who_may_act` ב־`challenge.json`, כמו שכתוב ב־[DAY-OF.md](DAY-OF.md).
+- **אם Haiku איטי:** זה מה שעולה הכי הרבה כשהוא לבד. מנסים `--forced`, ואז אישור מראש, אם המארגנים מרשים. שניהם ב־[DAY-OF.md](DAY-OF.md).
 
 ## אם תגיעו לחמש הראשונות
 
 המארגנים אמרו רק שחמש הקבוצות מציגות לשופטים. כל השאר כאן הוא **הסקה שלנו**, לפי מה שמקובל באירועים כאלה. שופטים כנראה ירצו לשמוע:
 
-1. **החלטה אחת ברורה ולמה.** "ההגנה לא מחכה למודל אף פעם. קוד פועל על שני סימנים, ו־Haiku שופט מקרה עם סימן אחד."
+1. **החלטה אחת ברורה ולמה.** "Haiku מחליט על כל פעולה. הקוד לא מחליט, הוא מכין לו תיק קצר עם מה שחדש כאן לעומת יום רגיל, כדי שההחלטה תהיה מהירה."
 2. **משהו שנכשל ומה למדתם.** יש לנו סיפור אמיתי: הסוכן קיבל 77 במבחן שלנו ו־4 במבחן שלא ראינו. ואז לימדנו אותו מה רגיל בארגון. הפירוט ב־[EXPERIMENTS.md](EXPERIMENTS.md).
 3. **הדגמה של סבב אחד**, עם הרגע שבו הוא תפס את התוקף ולמה.
 4. **מה המגבלות.** מי שאומר איפה הסוכן שלו ייכשל נשמע אמין יותר.

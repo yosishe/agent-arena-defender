@@ -17,6 +17,9 @@ DEFAULTS = {
     # haiku_first:    Haiku decides everything, and code acts on a clear case only if no answer came in time.
     # haiku_only:     no action without Haiku. For organizers who insist on it.
     "who_may_act": "code_and_haiku",
+    # haiku_only: Haiku may also answer "next_sign" on a case with one sign: carry it out if another sign appears.
+    # Then its answer is ready before the case is clear. Off, until the organizers say that this counts as Haiku's decision.
+    "approve_ahead": False,
     "model_only_advises": False,     # True: Haiku's answers are written down, and only code acts
     "clear_deadline_ticks": 3,       # haiku_first: how long code waits for an answer
     "big_transfer_bytes": 20_000_000,
