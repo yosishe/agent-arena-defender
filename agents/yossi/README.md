@@ -1,6 +1,6 @@
 # הסוכנים של יוסי · Agent Arena
 
-[המאגר המשותף של יוסי ורועי](../../) · [תיקיית העבודה הציבורית ב־Google Drive](https://drive.google.com/drive/folders/1fk3nSVlOFr54Q_DOTyuVV20Gu9KfaQrQ?uuspdrive_link)
+[המאגר המשותף של יוסי ורועי](../../)
 
 לכל כלי פיתוח יש תיקייה משלו במאגר המשותף. בוחרים כלי ופותחים את התיקייה המתאימה.
 
